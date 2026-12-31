@@ -58,8 +58,10 @@ const walls = WALLS.map(([start, len]) => {
 for (const [y, rx, color] of [[0, -1, 0x8d8a84], [2.8, 1, 0xb5b0a8]]) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 5), mat(color));
   m.position.y = y; m.rotation.x = rx * Math.PI / 2;
+  if (y > 0) { m.material = new THREE.MeshBasicMaterial({ color: 0xd9d4ca }); m.name = 'ceiling'; }
   scene.add(m);
 }
+const ceiling = scene.getObjectByName('ceiling');
 place(box(1, 2.1, 0.05, mat(0x4d3626)), 14.5, 1.05, 0.03); // door
 
 // ---------- devices ----------
@@ -72,7 +74,6 @@ const KINDS = {
 };
 let devices = [], wires = [], nextId = 1, main = false, breaker = false;
 
-const ceiling = scene.children.at(-1);
 function addDevice(kind, u, y, c) {
   const d = { id: nextId++, kind, u, y, c, on: false, group: new THREE.Group() };
   const g = d.group;
@@ -102,7 +103,6 @@ function addDevice(kind, u, y, c) {
 const panel = addDevice('panel', 13, 1.5);
 
 // ---------- wiring in grooves ----------
-const groove = mat(0x9b9186); // chased channel, mortar coloured
 function segment(group, a, b, size, material) {
   const m = box(size, size, a.distanceTo(b) + size, material, group);
   m.position.copy(a).add(b).multiplyScalar(0.5);
@@ -127,9 +127,8 @@ function addWire(a, b, color) {
     const end = (e, u) => (e.d.c ? [onCeiling(e.d.c), onWall(u, 2.8 - out)] : [onWall(u, e.d.y)]);
     return [...end(a, from), onWall(from, top), ...corners.map((s) => onWall(from + s * Math.sign(delta), top)), onWall(from + delta, top), ...end(b, from + delta).reverse()];
   };
-  const back = route(0.005), front = route(0.025);
-  for (let i = 1; i < back.length; i++) {
-    segment(group, back[i - 1], back[i], 0.028, groove);
+  const front = route(0.025);
+  for (let i = 1; i < front.length; i++) {
     segment(group, front[i - 1], front[i], 0.012, material);
   }
   scene.add(group);
@@ -179,22 +178,23 @@ function update() {
 // ---------- tools and close-up sheet ----------
 const TOOLS = { use: 'Use', wire: 'Wire', socket: '+ Socket', switch: '+ Switch', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
 const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
-let tool = 'use', start = null, color = 'Red';
+let openedAt = -1000, doomed = null, tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
   const b = document.createElement('button');
-  b.textContent = text; b.onclick = onClick;
+  b.textContent = text; b.onclick = () => { if (performance.now() - openedAt > 400) onClick(); };
   if (on) b.className = 'on';
   parent.append(b);
   return b;
 }
 function drawTools() {
   $('tools').replaceChildren();
-  for (const [k, text] of Object.entries(TOOLS)) button($('tools'), text, () => { tool = k; start = null; $('sheet').hidden = true; drawTools(); }, k === tool);
+  for (const [k, text] of Object.entries(TOOLS)) button($('tools'), text, () => { tool = k; start = null; doomed = null; $('sheet').hidden = true; drawTools(); }, k === tool);
 }
 const row = () => $('sheet').appendChild(document.createElement('div'));
 function open(title) {
   $('sheet').replaceChildren(Object.assign(document.createElement('strong'), { textContent: title }));
   $('sheet').hidden = false;
+  openedAt = performance.now();
 }
 const close = () => { $('sheet').hidden = true; };
 function shock() { say('Electric shock! Switch the power off before touching wires.'); navigator.vibrate?.([80, 40, 80]); }
@@ -223,12 +223,16 @@ function wireSheet(d) {
       addWire(start, { d, t }, COLORS[color]);
       start = null; say('Wire connected.'); update();
     });
-    if (mine.length) button(r, 'Disconnect', () => {
+    if (mine.length && !start) {
+      let sure = false;
+      const off = button(r, 'Disconnect', () => {
+      if (!sure) { sure = true; off.textContent = 'Tap again'; return; }
       close();
       if (isLive(d, t)) return shock();
       for (const w of mine) scene.remove(w.group);
       wires = wires.filter((w) => !mine.includes(w)); update();
-    });
+      });
+    }
   }
   button(row(), 'Cancel', () => { start = null; close(); });
 }
@@ -254,6 +258,7 @@ function tap(x, y) {
   if (tool === 'remove') {
     if (d === panel) return say('The panel stays.');
     if (KINDS[d.kind].terms.some((t) => isLive(d, t))) return shock();
+    if (doomed !== d) { doomed = d; return say(`Tap again to remove this ${KINDS[d.kind].name}.`); }
     wires = wires.filter((w) => { const gone = w.a.d === d || w.b.d === d; if (gone) scene.remove(w.group); return !gone; });
     devices = devices.filter((o) => o !== d);
     scene.remove(d.group);
