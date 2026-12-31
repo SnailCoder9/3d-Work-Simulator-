@@ -16,6 +16,7 @@ Needs Node.js 20 or newer. Nothing to install.
 - `src/house.js`: version 1 room, plus one correct wiring of it
 - `src/layout.js`: house size, walls and doors; moves games saved in the smaller house
 - `electricity.js`: the 3D game
+- `sw.js`, `update.js`: make the installed app pick up new versions at once
 - `test/`: the behaviour we expect
 
 ## Assumptions to verify
