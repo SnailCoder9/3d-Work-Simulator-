@@ -14,7 +14,9 @@ Needs Node.js 20 or newer. Nothing to install.
 - `src/solver.js`: computes the voltage at every point of the network
 - `src/circuit.js`: devices, wires, breakers, the 30 mA differential, shocks
 - `src/house.js`: version 1 room, plus one correct wiring of it
-- `test/circuit.test.js`: the behaviour we expect
+- `src/layout.js`: house size, walls and doors; moves games saved in the smaller house
+- `electricity.js`: the 3D game
+- `test/`: the behaviour we expect
 
 ## Assumptions to verify
 - Earthing: neutral earthed at the supply, separate house earth rod (TT), rod at 20 ohms.

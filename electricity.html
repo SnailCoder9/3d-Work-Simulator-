@@ -6,22 +6,30 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Electricity - Work Simulator</title>
 <style>
-body{margin:0;overflow:hidden;font:15px system-ui,sans-serif;color:#f4efe6;background:#222;user-select:none;-webkit-user-select:none}
+body{margin:0;overflow:hidden;font:500 14px system-ui,sans-serif;color:#f6f2ea;background:#222;user-select:none;-webkit-user-select:none}
 canvas{display:block;touch-action:none}
-button{font:inherit;color:inherit;background:#2b2320e0;border:2px solid #7a6c60;border-radius:8px;padding:.55rem .7rem}
-button.on{border-color:#f2b705;background:#5a4300}
-#top{position:fixed;top:env(safe-area-inset-top);left:0;right:0;padding:.4rem;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000}
-#top a{float:left;color:#f2b705;pointer-events:auto}
-#tools{position:fixed;right:.4rem;bottom:calc(.4rem + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.3rem;max-width:62vw}
-#stick{position:fixed;left:1.7rem;bottom:calc(1.7rem + env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;background:#0006;border:2px solid #fff5;touch-action:none}
-#sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,22rem);max-height:85vh;overflow:auto;background:#2b2320f5;border-radius:12px;padding:.8rem}
-#sheet div{display:flex;gap:.4rem;margin:.4rem 0;flex-wrap:wrap}
+/* a gentle darkening of the screen edges */
+#vignette{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 18vmin #0008}
+button{font:inherit;color:inherit;background:linear-gradient(#3a3e45f0,#202329f0);border:1px solid #ffffff2e;border-radius:10px;padding:.55rem .7rem;box-shadow:0 3px 8px #0006,inset 0 1px 0 #ffffff1f}
+button:active{transform:translateY(1px);box-shadow:0 1px 3px #0006}
+button.on{color:#1d1600;background:linear-gradient(#ffd34d,#f2b705);border-color:#ffe9a0}
+button svg{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#top{position:fixed;top:env(safe-area-inset-top);left:0;right:0;padding:.5rem;display:flex;gap:.5rem;align-items:flex-start;pointer-events:none}
+#top a,#msg{background:#17191ed9;border:1px solid #ffffff24;border-radius:99px;padding:.4rem .9rem;box-shadow:0 3px 10px #0005}
+#top a{color:#ffd34d;text-decoration:none;pointer-events:auto}
+#msg{margin:0 auto;text-align:center}
+#tools{position:fixed;right:.5rem;bottom:calc(.5rem + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem;max-width:64vw}
+#stick{position:fixed;left:1.7rem;bottom:calc(1.7rem + env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;background:radial-gradient(#0003 40%,#0008);border:2px solid #ffffff59;box-shadow:0 4px 14px #0006;touch-action:none}
+#stick i{position:absolute;left:32px;top:32px;width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#aeb4bd);box-shadow:0 4px 8px #0007;pointer-events:none}
+#sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,22rem);max-height:85vh;overflow:auto;background:#1c1f25f7;border:1px solid #ffffff24;border-radius:16px;padding:1rem;box-shadow:0 18px 50px #000a}
+#sheet div{display:flex;gap:.4rem;margin:.5rem 0;flex-wrap:wrap}
 #sheet div button:first-child{flex:1}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s}
 [hidden]{display:none}
 </style>
 <div id="top"><a href="index.html">Menu</a><span id="msg">Place a socket, switch or light, then wire it to the panel.</span></div>
-<div id="stick"></div>
+<div id="vignette"></div>
+<div id="stick"><i></i></div>
 <nav id="tools"></nav>
 <div id="sheet" hidden></div>
 <div id="flash"></div>

@@ -1,4 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
+import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave } from './src/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
@@ -38,11 +39,14 @@ const sfx = {
   place: () => { tone(300, 150, 0.08, 'triangle', 0.35); },
 };
 resize();
-scene.add(new THREE.HemisphereLight(0xdde6ff, 0x55443a, 1.25));
-const sun = new THREE.DirectionalLight(0xfff0dd, 0.7);
-sun.position.set(1, 2, -1);
-scene.add(sun);
-const lights = Array.from({ length: 8 }, () => scene.add(new THREE.PointLight(0xffd595, 0, 6, 1.5)).children.at(-1));
+scene.add(new THREE.HemisphereLight(0xe6edff, 0x61503f, 1.25));
+// two soft lights from different sides, so that walls meeting at a corner differ in shade
+for (const [color, strength, x, y, z] of [[0xfff0dd, 0.75, 1, 1.6, -0.6], [0xcfdcff, 0.22, -0.7, 1, 1]]) {
+  const light = new THREE.DirectionalLight(color, strength);
+  light.position.set(x, y, z);
+  scene.add(light);
+}
+const lights = Array.from({ length: 8 }, () => scene.add(new THREE.PointLight(0xffd595, 0, 9, 1.5)).children.at(-1));
 
 // ---------- look ----------
 function paint(w, h, draw, rx = 1, ry = 1) {
@@ -63,21 +67,6 @@ function speckle(g, w, h, n, size = 2) {
   }
 }
 const plain = (base, n) => (g) => { g.fillStyle = base; g.fillRect(0, 0, 512, 512); speckle(g, 512, 512, n, 3); };
-// red hollow bricks with ridges, set in rough grey mortar
-const bricks = (w) => paint(512, 512, (g) => {
-  plain('#9d958a', 5000)(g);
-  for (let row = 0; row < 5; row++) for (let i = -1; i < 3; i++) {
-    const x = i * 256 + (row % 2) * 128 + 6, y = row * 102.4 + 6, hue = 13 + Math.random() * 7, light = 42 + Math.random() * 9;
-    g.fillStyle = `hsl(${hue},56%,${light}%)`;
-    g.fillRect(x, y, 244, 90);
-    for (let k = 14; k < 85; k += 18) {
-      g.fillStyle = '#00000030'; g.fillRect(x, y + k, 244, 3);
-      g.fillStyle = '#ffffff24'; g.fillRect(x, y + k + 3, 244, 2);
-    }
-  }
-  speckle(g, 512, 512, 3500);
-}, w / 0.9, 2.8);
-
 const mat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, ...extra });
 const rough = (map) => new THREE.MeshLambertMaterial({ map });
 function add(geometry, material, parent = scene, x = 0, y = 0, z = 0) {
@@ -109,25 +98,80 @@ function label(text, w, h, parent, x, y, z) {
   add(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true }), parent, x, y, z);
 }
 
-// ---------- room ----------
-// traced from the floor plan (pixels), at 1.3 times its size
-const X = (px) => (px - 630) * 0.011, Z = (py) => (py - 432) * 0.0117;
-const across = (py, a, b) => [X(a), Z(py), X(b), Z(py)], down = (px, a, b) => [X(px), Z(a), X(px), Z(b)];
-const SOLID = [
-  across(88, 142, 1118), across(778, 142, 672), across(778, 764, 1118), down(142, 88, 778), down(1118, 88, 778),
-  across(274, 142, 628), across(274, 705, 733), across(274, 810, 823),
-  down(490, 88, 183), down(490, 258, 274), down(718, 88, 274),
-  down(612, 274, 320), down(612, 400, 778),
-  down(823, 274, 368), down(823, 436, 486), down(823, 558, 778),
-  across(333, 823, 1118), across(453, 823, 1118),
+// ---------- house ----------
+// red hollow bricks with ridges, set in rough grey mortar; the second canvas gives them relief
+const brickColor = paint(512, 512, (g) => {
+  plain('#a19990', 5000)(g);
+  for (let row = 0; row < 5; row++) for (let i = -1; i < 3; i++) {
+    const x = i * 256 + (row % 2) * 128 + 6, y = row * 102.4 + 6, hue = 13 + Math.random() * 7, light = 43 + Math.random() * 9;
+    const shade = g.createLinearGradient(0, y, 0, y + 90);
+    shade.addColorStop(0, `hsl(${hue},57%,${light + 4}%)`); shade.addColorStop(1, `hsl(${hue},55%,${light - 4}%)`);
+    g.fillStyle = shade;
+    g.fillRect(x, y, 244, 90);
+    for (let k = 14; k < 85; k += 18) {
+      g.fillStyle = '#00000030'; g.fillRect(x, y + k, 244, 3);
+      g.fillStyle = '#ffffff2a'; g.fillRect(x, y + k + 3, 244, 2);
+    }
+    g.fillStyle = '#ffffff30'; g.fillRect(x, y, 244, 3);
+    g.fillStyle = '#00000045'; g.fillRect(x, y + 90, 244, 4);
+  }
+  speckle(g, 512, 512, 3500);
+});
+const brickRelief = paint(512, 512, (g) => {
+  g.fillStyle = '#404040'; g.fillRect(0, 0, 512, 512);
+  for (let row = 0; row < 5; row++) for (let i = -1; i < 3; i++) {
+    const x = i * 256 + (row % 2) * 128 + 6, y = row * 102.4 + 6;
+    g.fillStyle = '#c0c0c0'; g.fillRect(x, y, 244, 90);
+    for (let k = 14; k < 85; k += 18) { g.fillStyle = '#909090'; g.fillRect(x, y + k, 244, 4); }
+  }
+  speckle(g, 512, 512, 2500, 3);
+});
+brickRelief.colorSpace = THREE.NoColorSpace;
+
+// bricks keep their real size whatever the piece of wall
+function wall([x1, z1, x2, z2], h, y) {
+  const w = x2 - x1 + 2 * WALL, d = z2 - z1 + 2 * WALL;
+  const [map, bumpMap] = [brickColor, brickRelief].map((source) => {
+    const t = source.clone();
+    t.repeat.set(Math.max(w, d) / 0.9, h);
+    t.offset.y = (y - h / 2) % 1;
+    return t;
+  });
+  return add(new THREE.BoxGeometry(w, h, d), mat(0xa3a3a3, { map, bumpMap, bumpScale: 2, roughness: 0.92 }), scene, (x1 + x2) / 2, y, (z1 + z2) / 2);
+}
+const walls = [
+  ...SOLID.map((s) => wall(s, HEIGHT, HEIGHT / 2)),
+  ...LINTELS.map((s) => wall(s, HEIGHT - DOOR_HEIGHT, (HEIGHT + DOOR_HEIGHT) / 2)),
 ];
-const LINTELS = [across(274, 628, 705), across(274, 733, 810), down(490, 183, 258), down(612, 320, 400), down(823, 368, 436), down(823, 486, 558), across(778, 672, 764)];
-const wall = ([x1, z1, x2, z2], h, y) => {
-  const w = x2 - x1 + 0.14, d = z2 - z1 + 0.14;
-  return add(new THREE.BoxGeometry(w, h, d), mat(0x999999, { map: bricks(Math.max(w, d)), roughness: 0.95 }), scene, (x1 + x2) / 2, y, (z1 + z2) / 2);
-};
-const walls = [...SOLID.map((s) => wall(s, 2.8, 1.4)), ...LINTELS.map((s) => wall(s, 0.6, 2.5))];
-const BLOCKS = [...SOLID, across(778, 672, 764)]; // the front door stays shut
+
+// soft shadows where surfaces meet
+const fade = paint(8, 64, (g) => {
+  const r = g.createLinearGradient(0, 0, 0, 64);
+  r.addColorStop(0, '#000000'); r.addColorStop(0.35, '#00000066'); r.addColorStop(1, '#00000000');
+  g.fillStyle = r; g.fillRect(0, 0, 8, 64);
+});
+const shade = (opacity) => new THREE.MeshBasicMaterial({ map: fade, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+const floorShade = shade(0.55), footShade = shade(0.3), topShade = shade(0.5);
+function strip(length, width, material, x, y, z) {
+  return add(new THREE.PlaneGeometry(length, width), material, scene, x, y, z);
+}
+const trim = mat(0x2a2d31, { roughness: 0.4 });
+for (const [x1, z1, x2, z2] of [...SOLID, ...LINTELS]) {
+  const low = SOLID.some((s) => s[0] === x1 && s[1] === z1 && s[2] === x2 && s[3] === z2);
+  const alongX = z1 === z2, length = (alongX ? x2 - x1 : z2 - z1) + 2 * WALL, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+  if (low) box(alongX ? length : 2 * WALL + 0.03, 0.11, alongX ? 2 * WALL + 0.03 : length, trim, scene, cx, 0.055, cz);
+  for (const side of [-1, 1]) {
+    const angle = alongX ? (side > 0 ? 0 : Math.PI) : side * Math.PI / 2, nx = alongX ? 0 : side, nz = alongX ? side : 0;
+    const top = strip(length, 0.5, topShade, cx + nx * (WALL + 0.002), HEIGHT - 0.25, cz + nz * (WALL + 0.002));
+    top.rotation.y = angle;
+    if (!low) continue;
+    const floorStrip = strip(length, 0.5, floorShade, cx + nx * (WALL + 0.25), 0.003, cz + nz * (WALL + 0.25));
+    floorStrip.rotation.set(-Math.PI / 2, 0, angle);
+    const foot = strip(length, 0.35, footShade, cx + nx * (WALL + 0.002), 0.285, cz + nz * (WALL + 0.002));
+    foot.rotation.set(0, angle, Math.PI, 'YXZ');
+  }
+}
+
 // wooden planks, 20 x 120 cm, each row shifted
 const planks = paint(1024, 512, (g) => {
   const tones = ['#8a6640', '#755333', '#96724a', '#805c39', '#6b4b2f'];
@@ -149,25 +193,81 @@ const planks = paint(1024, 512, (g) => {
       }
     }
   }
-}, 4.5, 6.7);
-const floor = add(new THREE.PlaneGeometry(10.74, 8.07), mat(0xffffff, { map: planks, roughness: 0.45 }));
+});
+const FLOOR_W = X(1118) - X(142), FLOOR_D = Z(778) - Z(88);
+planks.repeat.set(FLOOR_W / 2.4, FLOOR_D / 1.2);
+const floor = add(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), mat(0xffffff, { map: planks, roughness: 0.38 }));
 floor.rotation.x = -Math.PI / 2;
-const ceiling = add(new THREE.PlaneGeometry(10.74, 8.07), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#45474a', 9000), 5, 4) }), scene, 0, 2.8, 0);
+const ceiling = add(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#64666b', 9000), 7, 6) }), scene, 0, HEIGHT, 0);
 ceiling.rotation.x = Math.PI / 2;
 
-const door = new THREE.Group();
-const wood = rough(paint(256, 512, (g) => {
-  g.fillStyle = '#6b4428'; g.fillRect(0, 0, 256, 512);
-  for (let i = 0; i < 90; i++) { g.fillStyle = i % 2 ? '#0000002a' : '#ffffff14'; g.fillRect(Math.random() * 256, 0, 1 + Math.random() * 3, 512); }
-}));
-box(1, 2.1, 0.04, wood, door);
-for (const y of [0.5, -0.5]) plate(0.68, 0.78, 0.012, 0.02, wood, door, 0, y, 0.026);
-for (const x of [-0.54, 0.54]) box(0.08, 2.18, 0.07, mat(0x3f2819), door, x, 0.03, 0);
-box(1.16, 0.08, 0.07, mat(0x3f2819), door, 0, 1.09, 0);
-box(0.13, 0.025, 0.025, mat(0xc9a44c, { metalness: 0.7, roughness: 0.3 }), door, 0.34, 0, 0.075);
-disc(0.03, 0.04, mat(0xc9a44c, { metalness: 0.7, roughness: 0.3 }), door, 0.4, 0, 0.045);
-scene.add(door);
-door.position.set(X(718), 1.05, Z(778));
+// ---------- doors ----------
+const lacquer = mat(0xffffff, { roughness: 0.35, map: paint(256, 512, (g) => {
+  const r = g.createLinearGradient(0, 0, 256, 512);
+  r.addColorStop(0, '#f4f1ea'); r.addColorStop(1, '#d9d4ca');
+  g.fillStyle = r; g.fillRect(0, 0, 256, 512);
+  speckle(g, 256, 512, 1200);
+}) });
+const black = mat(0x1c1e21, { roughness: 0.35, metalness: 0.4 });
+const steel = mat(0xc4c8cc, { metalness: 0.8, roughness: 0.25 });
+const glass = mat(0xbfd8e6, { emissive: 0x7fa8c0, emissiveIntensity: 0.5, roughness: 0.15 });
+const doorParts = [];
+// a group in which x runs across the doorway and z out of the wall
+function doorway(d) {
+  const g = new THREE.Group();
+  g.position.set(d.axis === 'x' ? d.middle : d.at, 0, d.axis === 'x' ? d.at : d.middle);
+  if (d.axis === 'z') g.rotation.y = -Math.PI / 2;
+  scene.add(g);
+  doorParts.push(g);
+  return g;
+}
+for (const d of DOORS) {
+  const g = doorway(d), half = d.width / 2;
+  for (const side of [-1, 1]) box(0.07, DOOR_HEIGHT, 2 * WALL + 0.06, black, g, side * (half + 0.015), DOOR_HEIGHT / 2, 0);
+  box(d.width + 0.1, 0.07, 2 * WALL + 0.06, black, g, 0, DOOR_HEIGHT + 0.015, 0);
+  box(d.width, 0.012, 2 * WALL + 0.02, steel, g, 0, 0.006, 0); // threshold
+  if (d.front) {
+    const h = DOOR_HEIGHT - 0.04, panelMat = mat(0x353b42, { roughness: 0.4, metalness: 0.3 });
+    box(d.width - 0.04, h, 0.06, panelMat, g, 0, h / 2, 0);
+    for (const face of [-1, 1]) {
+      box(0.16, 1.7, 0.012, glass, g, -0.32, 1.25, face * 0.033);
+      for (const x of [-0.42, -0.22]) box(0.02, 1.74, 0.02, steel, g, x, 1.25, face * 0.035);
+      for (const y of [0.55, 1.1, 1.65]) box(0.62, 0.012, 0.008, black, g, 0.2, y, face * 0.032);
+      box(0.035, 1.1, 0.035, steel, g, 0.5, 1.15, face * 0.085);
+      for (const y of [0.68, 1.62]) box(0.025, 0.025, 0.06, steel, g, 0.5, y, face * 0.055);
+    }
+  }
+}
+// inside doors stand open: flat white leaf, thin black inlays, black lever handle
+const blot = new THREE.MeshBasicMaterial({ map: softSpot(), transparent: true, depthWrite: false });
+for (const { door: d, line: [x1, z1, x2, z2] } of LEAVES) {
+  const width = d.width - 0.06, h = DOOR_HEIGHT - 0.04;
+  const g = new THREE.Group();
+  g.position.set((x1 + x2) / 2, 0, (z1 + z2) / 2);
+  if (d.axis === 'z') g.rotation.y = -Math.PI / 2;
+  // in this group z runs along the leaf, from the wall outwards
+  const out = d.axis === 'x' ? d.swing : -d.swing;
+  box(0.045, h, width, lacquer, g, 0, h / 2 + 0.012, 0);
+  for (const face of [-1, 1]) {
+    for (const y of [0.55, 1.75]) box(0.006, 0.014, width - 0.04, black, g, face * 0.024, y, 0);
+    const end = out * (width / 2 - 0.11);
+    box(0.012, 0.07, 0.07, black, g, face * 0.028, 1.05, end);
+    box(0.03, 0.024, 0.024, black, g, face * 0.045, 1.05, end);
+    box(0.02, 0.022, 0.16, black, g, face * 0.066, 1.05, end - out * 0.07);
+  }
+  for (const y of [0.25, 1.2, 2.15]) box(0.06, 0.1, 0.025, steel, g, 0, y, -out * width / 2);
+  const shadow = add(new THREE.PlaneGeometry(0.5, width + 0.25), blot, g, 0, 0.005, 0);
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(g);
+  doorParts.push(g);
+}
+function softSpot() {
+  return paint(64, 64, (g) => {
+    const r = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    r.addColorStop(0, '#000000aa'); r.addColorStop(1, '#00000000');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  });
+}
 
 // ---------- devices ----------
 const KINDS = {
@@ -245,7 +345,7 @@ function addDevice(kind, u, y, c) {
     }
   }
   g.traverse((o) => { o.userData.device = d; });
-  if (c) { g.position.set(c.x, 2.74, c.z); g.rotation.x = Math.PI / 2; } else { g.position.set(u.x, y, u.z); g.rotation.y = u.r; }
+  if (c) { g.position.set(c.x, HEIGHT - 0.06, c.z); g.rotation.x = Math.PI / 2; } else { g.position.set(u.x, y, u.z); g.rotation.y = u.r; }
   scene.add(g);
   devices.push(d);
   return d;
@@ -260,12 +360,12 @@ function segment(group, a, b, size, material) {
 }
 function addWire(a, b, color) {
   const group = new THREE.Group(), material = mat(color, { emissive: color, emissiveIntensity: 0.25 });
-  const lane = (wires.length % 5) * 0.015, top = 2.45 + lane;
-  const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, 2.775, e.d.c.z) : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035, e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035));
+  const lane = (wires.length % 5) * 0.015, top = HEIGHT - 0.35 + lane;
+  const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, HEIGHT - 0.025, e.d.c.z) : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035, e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035));
   const p = foot(a), q = foot(b);
   const n = a.d.c || b.d.c ? null : new THREE.Vector3(Math.sin(a.d.u.r), 0, Math.cos(a.d.u.r));
   const sameWall = n && a.d.u.r === b.d.u.r && Math.abs(n.dot(q.clone().sub(p))) < 0.05;
-  const h = sameWall ? top : 2.775 - lane / 3;
+  const h = sameWall ? top : HEIGHT - 0.025 - lane / 3;
   const high = (v) => new THREE.Vector3(v.x, h, v.z);
   const route = () => [p, high(p), new THREE.Vector3(q.x + (sameWall ? 0 : lane), h, p.z), high(q), q];
   const front = route();
@@ -296,7 +396,7 @@ function isLive(d, t) {
   return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === L));
 }
 
-const SAVE = 'worksim.electricity.v2';
+const SAVE = 'worksim.electricity.v3', OLD_SAVE = 'worksim.electricity.v2'; // v2: the smaller house
 let resetting = false;
 function save() {
   if (resetting) return;
@@ -312,8 +412,12 @@ function save() {
 }
 function load() {
   try {
-    const data = JSON.parse(localStorage.getItem(SAVE));
-    if (!data) return;
+    let data = JSON.parse(localStorage.getItem(SAVE));
+    if (!data) {
+      const old = JSON.parse(localStorage.getItem(OLD_SAVE));
+      if (!old) return;
+      data = moveSave(old);
+    }
     for (const [id, kind, u, y, c, on] of data.devices) {
       const d = kind === 'panel' ? panel : addDevice(kind, u, y, c);
       d.id = id; d.on = on;
@@ -352,7 +456,7 @@ function update() {
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
       d.bulb.material.opacity = d.works ? 1 : 0.75;
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, 2.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used++].intensity = 6; }
+      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, HEIGHT - 0.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used++].intensity = 10; }
     }
   }
   lights.slice(used).forEach((l) => { l.intensity = 0; });
@@ -366,6 +470,19 @@ function update() {
 
 // ---------- tools and close-up sheet ----------
 const TOOLS = { use: 'Use', wire: 'Wire', driver: 'Tester screwdriver', probes: '2-probe tester', socket: '+ Socket', switch: '+ Switch', vv: '+ Va-et-vient', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
+// small line drawings for the tool buttons (24 x 24)
+const ICONS = {
+  use: 'M9 11V4a2 2 0 0 1 4 0v7l5 1.5a2 2 0 0 1 1.4 2.2L18.5 21H11l-5-6a1.8 1.8 0 0 1 3-2z',
+  wire: 'M4 20c8 0 2-16 10-16h6M17 1v6',
+  driver: 'M3 21l8-8M10 10l4 4 7-7-4-4z',
+  probes: 'M5 3v11l2 7M19 3v11l-2 7M5 3h3M19 3h-3',
+  socket: 'M4 4h16v16H4zM9 12h.01M15 12h.01',
+  switch: 'M5 3h14v18H5zM9 7h6v10H9zM9 12h6',
+  vv: 'M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4',
+  light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v2h6v-2a6 6 0 0 0-3-11z',
+  box: 'M4 4h16v16H4zM8 8h.01M16 8h.01M8 16h.01M16 16h.01M12 12h.01',
+  remove: 'M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14',
+};
 const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
 let openedAt = -1000, doomed = null, tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
@@ -377,12 +494,16 @@ function button(parent, text, onClick, on) {
 }
 function drawTools() {
   $('tools').replaceChildren();
-  for (const [k, text] of Object.entries(TOOLS)) button($('tools'), text, () => { tool = k; start = null; doomed = null; $('sheet').hidden = true; drawTools(); }, k === tool);
+  for (const [k, text] of Object.entries(TOOLS)) {
+    const b = button($('tools'), text, () => { tool = k; start = null; doomed = null; $('sheet').hidden = true; drawTools(); }, k === tool);
+    b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`);
+  }
   let sure = false;
   const reset = button($('tools'), 'Reset', () => {
     if (!sure) { sure = true; reset.textContent = 'Erase all?'; return; }
     resetting = true;
     localStorage.removeItem(SAVE);
+    localStorage.removeItem(OLD_SAVE);
     location.reload();
   });
 }
@@ -461,8 +582,8 @@ function testSheet(d, picked = [], lit = null) {
 const ray = new THREE.Raycaster();
 function tap(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
-  const hit = ray.intersectObjects([...walls, ceiling, ...devices.map((d) => d.group)])[0];
-  if (!hit) return;
+  const hit = ray.intersectObjects([...walls, ceiling, ...doorParts, ...devices.map((d) => d.group)])[0];
+  if (!hit || (!hit.object.userData.device && !walls.includes(hit.object) && hit.object !== ceiling)) return; // a door is in the way
   const d = hit.object.userData.device;
   const lever = hit.object.userData.lever;
   if (lever !== undefined) {
@@ -473,11 +594,11 @@ function tap(x, y) {
   }
   if (KINDS[tool]) {
     if (d) return;
-    if (hit.object === ceiling) { sfx.place(); addDevice(tool, 0, 2.8, { x: hit.point.x, z: hit.point.z }); return update(); }
+    if (hit.object === ceiling) { sfx.place(); addDevice(tool, 0, HEIGHT, { x: hit.point.x, z: hit.point.z }); return update(); }
     const n = hit.face.normal, at = hit.point;
     if (Math.abs(n.y) > 0.5) return;
     sfx.place();
-    addDevice(tool, { x: at.x + n.x * 0.06, z: at.z + n.z * 0.06, r: Math.atan2(n.x, n.z) }, THREE.MathUtils.clamp(at.y, 0.25, 2.3));
+    addDevice(tool, { x: at.x + n.x * 0.06, z: at.z + n.z * 0.06, r: Math.atan2(n.x, n.z) }, THREE.MathUtils.clamp(at.y, 0.25, HEIGHT - 0.5));
     return update();
   }
   if (!d) return;
@@ -508,8 +629,13 @@ stick.onpointermove = (e) => {
   const r = stick.getBoundingClientRect();
   move.x = THREE.MathUtils.clamp((e.clientX - r.x) / r.width * 2 - 1, -1, 1);
   move.y = THREE.MathUtils.clamp((e.clientY - r.y) / r.height * 2 - 1, -1, 1);
+  drawKnob();
 };
-stick.onlostpointercapture = () => { move.x = move.y = 0; };
+stick.onlostpointercapture = () => { move.x = move.y = 0; drawKnob(); };
+function drawKnob() {
+  const length = Math.max(1, Math.hypot(move.x, move.y));
+  stick.firstElementChild.style.transform = `translate(${move.x / length * 34}px, ${move.y / length * 34}px)`;
+}
 const view = renderer.domElement, drags = new Map();
 view.onpointerdown = (e) => { view.setPointerCapture(e.pointerId); drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 }); };
 view.onpointermove = (e) => {
@@ -526,7 +652,7 @@ view.onpointercancel = (e) => drags.delete(e.pointerId);
 const marker = add(new THREE.TorusGeometry(0.12, 0.008, 8, 40), new THREE.MeshBasicMaterial({ color: 0xf2b705 }));
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const step = Math.min(clock.getDelta(), 0.05) * 2;
+  const step = Math.min(clock.getDelta(), 0.05) * 2.6;
   const side = move.x + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const back = move.y + (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
   const a = camera.rotation.y, p = camera.position;
@@ -534,7 +660,7 @@ renderer.setAnimationLoop(() => {
   p.z += (back * Math.cos(a) - side * Math.sin(a)) * step;
   for (const [x1, z1, x2, z2] of BLOCKS) {
     const cx = THREE.MathUtils.clamp(p.x, x1, x2), cz = THREE.MathUtils.clamp(p.z, z1, z2), gap = Math.hypot(p.x - cx, p.z - cz);
-    if (gap > 0 && gap < 0.27) { p.x = cx + (p.x - cx) * 0.27 / gap; p.z = cz + (p.z - cz) * 0.27 / gap; }
+    if (gap > 0 && gap < BODY) { p.x = cx + (p.x - cx) * BODY / gap; p.z = cz + (p.z - cz) * BODY / gap; }
   }
   // no lamp glow through walls
   for (const d of devices) {
