@@ -42,7 +42,7 @@ scene.add(new THREE.HemisphereLight(0xdde6ff, 0x55443a, 1.25));
 const sun = new THREE.DirectionalLight(0xfff0dd, 0.7);
 sun.position.set(1, 2, -1);
 scene.add(sun);
-const lights = Array.from({ length: 4 }, () => scene.add(new THREE.PointLight(0xffd595, 0, 12, 1.5)).children.at(-1));
+const lights = Array.from({ length: 8 }, () => scene.add(new THREE.PointLight(0xffd595, 0, 6, 1.5)).children.at(-1));
 
 // ---------- look ----------
 function paint(w, h, draw, rx = 1, ry = 1) {
@@ -110,22 +110,24 @@ function label(text, w, h, parent, x, y, z) {
 }
 
 // ---------- room ----------
-// u = distance along the walls, going round the room
-const WALLS = [[0, 6, -3, -2.5, 1, 0, 0], [6, 5, 3, -2.5, 0, 1, -Math.PI / 2], [11, 6, 3, 2.5, -1, 0, Math.PI], [17, 5, -3, 2.5, 0, -1, Math.PI / 2]];
-function place(obj, u, y, out = 0) {
-  u = ((u % 22) + 22) % 22;
-  const [start, , x, z, dx, dz, rot] = WALLS.findLast((w) => u >= w[0]);
-  obj.position.set(x + dx * (u - start) - dz * out, y, z + dz * (u - start) + dx * out);
-  obj.rotation.y = rot;
-}
-const concrete = rough(paint(512, 512, plain('#a8a49c', 9000), 4, 1));
-const walls = WALLS.map(([start, len]) => {
-  const m = add(new THREE.PlaneGeometry(len, 2.8), mat(0x999999, { map: bricks(len), roughness: 0.95 }));
-  place(m, start + len / 2, 1.4);
-  place(box(len, 0.2, 0.024, concrete), start + len / 2, 2.7); // ring beam
-  for (const u of [start + 0.11, start + len - 0.11]) place(box(0.22, 2.6, 0.016, concrete), u, 1.3); // posts
-  return m;
-});
+// traced from the floor plan (pixels), at 1.3 times its size
+const X = (px) => (px - 630) * 0.011, Z = (py) => (py - 432) * 0.0117;
+const across = (py, a, b) => [X(a), Z(py), X(b), Z(py)], down = (px, a, b) => [X(px), Z(a), X(px), Z(b)];
+const SOLID = [
+  across(88, 142, 1118), across(778, 142, 672), across(778, 764, 1118), down(142, 88, 778), down(1118, 88, 778),
+  across(274, 142, 628), across(274, 705, 733), across(274, 810, 823),
+  down(490, 88, 183), down(490, 258, 274), down(718, 88, 274),
+  down(612, 274, 320), down(612, 400, 778),
+  down(823, 274, 368), down(823, 436, 486), down(823, 558, 778),
+  across(333, 823, 1118), across(453, 823, 1118),
+];
+const LINTELS = [across(274, 628, 705), across(274, 733, 810), down(490, 183, 258), down(612, 320, 400), down(823, 368, 436), down(823, 486, 558), across(778, 672, 764)];
+const wall = ([x1, z1, x2, z2], h, y) => {
+  const w = x2 - x1 + 0.14, d = z2 - z1 + 0.14;
+  return add(new THREE.BoxGeometry(w, h, d), mat(0x999999, { map: bricks(Math.max(w, d)), roughness: 0.95 }), scene, (x1 + x2) / 2, y, (z1 + z2) / 2);
+};
+const walls = [...SOLID.map((s) => wall(s, 2.8, 1.4)), ...LINTELS.map((s) => wall(s, 0.6, 2.5))];
+const BLOCKS = [...SOLID, across(778, 672, 764)]; // the front door stays shut
 // wooden planks, 20 x 120 cm, each row shifted
 const planks = paint(1024, 512, (g) => {
   const tones = ['#8a6640', '#755333', '#96724a', '#805c39', '#6b4b2f'];
@@ -147,10 +149,10 @@ const planks = paint(1024, 512, (g) => {
       }
     }
   }
-}, 2.5, 5 / 1.2);
-const floor = add(new THREE.PlaneGeometry(6, 5), mat(0xffffff, { map: planks, roughness: 0.45 }));
+}, 4.5, 6.7);
+const floor = add(new THREE.PlaneGeometry(10.74, 8.07), mat(0xffffff, { map: planks, roughness: 0.45 }));
 floor.rotation.x = -Math.PI / 2;
-const ceiling = add(new THREE.PlaneGeometry(6, 5), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#45474a', 9000), 3, 2.5) }), scene, 0, 2.8, 0);
+const ceiling = add(new THREE.PlaneGeometry(10.74, 8.07), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#45474a', 9000), 5, 4) }), scene, 0, 2.8, 0);
 ceiling.rotation.x = Math.PI / 2;
 
 const door = new THREE.Group();
@@ -165,7 +167,7 @@ box(1.16, 0.08, 0.07, mat(0x3f2819), door, 0, 1.09, 0);
 box(0.13, 0.025, 0.025, mat(0xc9a44c, { metalness: 0.7, roughness: 0.3 }), door, 0.34, 0, 0.075);
 disc(0.03, 0.04, mat(0xc9a44c, { metalness: 0.7, roughness: 0.3 }), door, 0.4, 0, 0.045);
 scene.add(door);
-place(door, 14.5, 1.05, 0.045);
+door.position.set(X(718), 1.05, Z(778));
 
 // ---------- devices ----------
 const KINDS = {
@@ -243,12 +245,12 @@ function addDevice(kind, u, y, c) {
     }
   }
   g.traverse((o) => { o.userData.device = d; });
-  if (c) { g.position.set(c.x, 2.74, c.z); g.rotation.x = Math.PI / 2; } else place(g, u, y, 0.06);
+  if (c) { g.position.set(c.x, 2.74, c.z); g.rotation.x = Math.PI / 2; } else { g.position.set(u.x, y, u.z); g.rotation.y = u.r; }
   scene.add(g);
   devices.push(d);
   return d;
 }
-const panel = addDevice('panel', 13, 1.5);
+const panel = addDevice('panel', { x: X(612) + 0.13, z: Z(690), r: Math.PI / 2 }, 1.5);
 
 // ---------- wiring in grooves ----------
 function segment(group, a, b, size, material) {
@@ -259,23 +261,14 @@ function segment(group, a, b, size, material) {
 function addWire(a, b, color) {
   const group = new THREE.Group(), material = mat(color, { emissive: color, emissiveIntensity: 0.25 });
   const lane = (wires.length % 5) * 0.015, top = 2.45 + lane;
-  // a ceiling device reaches the walls by the shortest way
-  const nearest = ({ x, z }) => [[x + 3, z + 2.5], [11 + 3 - x, 3 - x], [11 + 3 - x, 2.5 - z], [17 + 2.5 - z, x + 3]]
-    .map(([u, dist], i) => ({ u: [x + 3, 6 + z + 2.5, 11 + 3 - x, 17 + 2.5 - z][i], dist: [z + 2.5, 3 - x, 2.5 - z, x + 3][i] }))
-    .sort((p, q) => p.dist - q.dist)[0].u;
-  const wallU = (e) => (e.d.c ? nearest(e.d.c) : e.d.u) + lane - 0.03;
-  const from = wallU(a), to = wallU(b);
-  let delta = ((to - from) % 22 + 22) % 22;
-  if (delta > 11) delta -= 22;
-  const corners = [0, 6, 11, 17].map((c) => ((c - from) * Math.sign(delta) % 22 + 22) % 22).filter((s) => s < Math.abs(delta)).sort((p, q) => p - q);
-  const route = (out) => {
-    const onWall = (u, y) => { const o = new THREE.Object3D(); place(o, u, y, out); return o.position; };
-    const onCeiling = ({ x, z }) => new THREE.Vector3(x + lane, 2.8 - out, z + lane);
-    if (a.d.c && b.d.c) return [onCeiling(a.d.c), onCeiling({ x: b.d.c.x, z: a.d.c.z }), onCeiling(b.d.c)];
-    const end = (e, u) => (e.d.c ? [onCeiling(e.d.c), onWall(u, 2.8 - out)] : [onWall(u, e.d.y)]);
-    return [...end(a, from), onWall(from, top), ...corners.map((s) => onWall(from + s * Math.sign(delta), top)), onWall(from + delta, top), ...end(b, from + delta).reverse()];
-  };
-  const front = route(0.025);
+  const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, 2.775, e.d.c.z) : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035, e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035));
+  const p = foot(a), q = foot(b);
+  const n = a.d.c || b.d.c ? null : new THREE.Vector3(Math.sin(a.d.u.r), 0, Math.cos(a.d.u.r));
+  const sameWall = n && a.d.u.r === b.d.u.r && Math.abs(n.dot(q.clone().sub(p))) < 0.05;
+  const h = sameWall ? top : 2.775 - lane / 3;
+  const high = (v) => new THREE.Vector3(v.x, h, v.z);
+  const route = () => [p, high(p), new THREE.Vector3(q.x + (sameWall ? 0 : lane), h, p.z), high(q), q];
+  const front = route();
   for (let i = 1; i < front.length; i++) {
     segment(group, front[i - 1], front[i], 0.012, material);
   }
@@ -303,7 +296,7 @@ function isLive(d, t) {
   return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === L));
 }
 
-const SAVE = 'worksim.electricity.v1';
+const SAVE = 'worksim.electricity.v2';
 let resetting = false;
 function save() {
   if (resetting) return;
@@ -359,7 +352,7 @@ function update() {
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
       d.bulb.material.opacity = d.works ? 1 : 0.75;
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < 4) { if (d.c) lights[used].position.set(d.c.x, 2.4, d.c.z); else place(lights[used], d.u, d.y, 0.38); lights[used++].intensity = 6; }
+      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, 2.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used++].intensity = 6; }
     }
   }
   lights.slice(used).forEach((l) => { l.intensity = 0; });
@@ -481,12 +474,10 @@ function tap(x, y) {
   if (KINDS[tool]) {
     if (d) return;
     if (hit.object === ceiling) { sfx.place(); addDevice(tool, 0, 2.8, { x: hit.point.x, z: hit.point.z }); return update(); }
-    const i = walls.indexOf(hit.object);
-    const [s, , wx, wz, dx, dz] = WALLS[i];
-    const u = s + (hit.point.x - wx) * dx + (hit.point.z - wz) * dz;
-    if (i === 2 && u > 13.9 && u < 15.1 && hit.point.y < 2.2) return say('That is the door.');
+    const n = hit.face.normal, at = hit.point;
+    if (Math.abs(n.y) > 0.5) return;
     sfx.place();
-    addDevice(tool, u, THREE.MathUtils.clamp(hit.point.y, 0.25, 2.3));
+    addDevice(tool, { x: at.x + n.x * 0.06, z: at.z + n.z * 0.06, r: Math.atan2(n.x, n.z) }, THREE.MathUtils.clamp(at.y, 0.25, 2.3));
     return update();
   }
   if (!d) return;
@@ -539,8 +530,19 @@ renderer.setAnimationLoop(() => {
   const side = move.x + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const back = move.y + (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
   const a = camera.rotation.y, p = camera.position;
-  p.x = THREE.MathUtils.clamp(p.x + (side * Math.cos(a) + back * Math.sin(a)) * step, -2.7, 2.7);
-  p.z = THREE.MathUtils.clamp(p.z + (back * Math.cos(a) - side * Math.sin(a)) * step, -2.2, 2.2);
+  p.x += (side * Math.cos(a) + back * Math.sin(a)) * step;
+  p.z += (back * Math.cos(a) - side * Math.sin(a)) * step;
+  for (const [x1, z1, x2, z2] of BLOCKS) {
+    const cx = THREE.MathUtils.clamp(p.x, x1, x2), cz = THREE.MathUtils.clamp(p.z, z1, z2), gap = Math.hypot(p.x - cx, p.z - cz);
+    if (gap > 0 && gap < 0.27) { p.x = cx + (p.x - cx) * 0.27 / gap; p.z = cz + (p.z - cz) * 0.27 / gap; }
+  }
+  // no lamp glow through walls
+  for (const d of devices) {
+    if (!d.halo) continue;
+    const { x, z } = d.group.position;
+    const side2 = (ax, az, bx, bz, cx, cz) => Math.sign((bx - ax) * (cz - az) - (bz - az) * (cx - ax));
+    d.halo.visible = d.works && !SOLID.some(([x1, z1, x2, z2]) => side2(p.x, p.z, x, z, x1, z1) !== side2(p.x, p.z, x, z, x2, z2) && side2(x1, z1, x2, z2, p.x, p.z) !== side2(x1, z1, x2, z2, x, z));
+  }
   for (const m of [...panel.levers, ...devices.flatMap((d) => d.lever || [])]) m.rotation.x += (m.userData.target - m.rotation.x) * Math.min(1, step * 9);
   marker.visible = !!start;
   if (start) {
@@ -550,6 +552,8 @@ renderer.setAnimationLoop(() => {
   }
   renderer.render(scene, camera);
 });
+camera.position.set(X(718), 1.6, Z(700));
+camera.rotation.set(0, 0, 0);
 drawTools();
 load();
 update();
