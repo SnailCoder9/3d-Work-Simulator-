@@ -248,7 +248,13 @@ function nets() {
   return find;
 }
 const powered = () => main && breaker;
-const isLive = (d, t) => powered() && nets()(key(d, t)) === nets()(key(panel, 'L'));
+function isLive(d, t) {
+  if (!powered()) return false;
+  const find = nets(), k = find(key(d, t)), L = find(key(panel, 'L'));
+  if (k === L) return true;
+  if (k === find(key(panel, 'N'))) return false;
+  return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === L));
+}
 
 const SAVE = 'worksim.electricity.v1';
 let resetting = false;
@@ -317,7 +323,7 @@ function update() {
 }
 
 // ---------- tools and close-up sheet ----------
-const TOOLS = { use: 'Use', wire: 'Wire', socket: '+ Socket', switch: '+ Switch', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
+const TOOLS = { use: 'Use', wire: 'Wire', driver: 'Tester screwdriver', probes: '2-probe tester', socket: '+ Socket', switch: '+ Switch', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
 const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
 let openedAt = -1000, doomed = null, tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
@@ -385,6 +391,31 @@ function wireSheet(d) {
   button(row(), 'Cancel', () => { start = null; close(); });
 }
 
+function testSheet(d, picked = [], lit = null) {
+  const two = tool === 'probes';
+  open(`${two ? '2-probe tester' : 'Tester screwdriver'} on ${KINDS[d.kind].name}`);
+  const lamp = row();
+  lamp.style.justifyContent = 'center';
+  const glow = lamp.appendChild(document.createElement('span'));
+  glow.style.cssText = `width:3rem;height:3rem;border-radius:50%;border:3px solid #aaa;background:${lit ? '#ff7a1a' : '#111'};box-shadow:${lit ? '0 0 1.5rem #ff7a1a' : 'none'}`;
+  const result = row();
+  result.style.justifyContent = 'center';
+  result.textContent = lit === null ? (two && picked.length ? 'Now the second probe' : two ? 'Place the first probe' : 'Touch a point') : lit ? 'LIGHTS UP' : 'Stays dark';
+  const points = row();
+  points.style.justifyContent = 'center';
+  KINDS[d.kind].terms.forEach((t, i) => {
+    const text = d.kind === 'socket' ? ['Left hole', 'Right hole'][i] : t;
+    button(points, text, () => {
+      if (!two) return testSheet(d, [t], isLive(d, t));
+      if (picked.length !== 1 || picked[0] === t) return testSheet(d, [t]);
+      const find = nets(), ends = [find(key(d, picked[0])), find(key(d, t))];
+      const L = find(key(panel, 'L')), N = find(key(panel, 'N'));
+      testSheet(d, [picked[0], t], powered() && ends.includes(L) && ends.includes(N));
+    }, picked.includes(t));
+  });
+  button(row(), 'Close', close);
+}
+
 const ray = new THREE.Raycaster();
 function tap(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
@@ -403,6 +434,7 @@ function tap(x, y) {
   }
   if (!d) return;
   if (tool === 'wire') return wireSheet(d);
+  if (tool === 'driver' || tool === 'probes') return testSheet(d);
   if (tool === 'remove') {
     if (d === panel) return say('The panel stays.');
     if (KINDS[d.kind].terms.some((t) => isLive(d, t))) return shock();
