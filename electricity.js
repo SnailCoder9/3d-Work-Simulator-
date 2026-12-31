@@ -266,8 +266,8 @@ view.onpointermove = (e) => {
   if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy);
-  camera.rotation.y += dx * 0.005;
-  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x + dy * 0.005, -1.3, 1.3);
+  camera.rotation.y -= dx * 0.005;
+  camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - dy * 0.005, -1.3, 1.3);
 };
 view.onpointerup = (e) => { if (drags.get(e.pointerId)?.moved < 10) tap(e.clientX, e.clientY); drags.delete(e.pointerId); };
 view.onpointercancel = (e) => drags.delete(e.pointerId);
