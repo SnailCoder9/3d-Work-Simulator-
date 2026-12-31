@@ -128,8 +128,9 @@ const KINDS = {
   panel: { name: 'Panel', terms: ['L', 'N'] },
   socket: { name: 'Socket', terms: ['L', 'N'] },
   switch: { name: 'Switch', terms: ['1', '2'] },
+  vv: { name: 'Va-et-vient', terms: ['C', '1', '2'] },
   light: { name: 'Light', terms: ['L', 'N'] },
-  box: { name: 'Boîte', terms: ['L', 'N', 'R1', 'R2'] },
+  box: { name: 'Boîte', terms: ['L', 'N', 'R1', 'R2', 'R3'] },
 };
 let devices = [], wires = [], nextId = 1, main = false, breaker = false;
 const white = mat(0xf1eee6, { roughness: 0.3 }), dark = mat(0x17191b), metal = mat(0xb9bcc0, { metalness: 0.8, roughness: 0.3 });
@@ -175,20 +176,21 @@ function addDevice(kind, u, y, c) {
   } else if (kind === 'box') {
     plate(0.22, 0.22, 0.04, 0.025, mat(0x8d98a3), g);
     plate(0.18, 0.18, 0.006, 0.015, mat(0x2d343b), g, 0, 0, 0.022);
-    [0xd32f2f, 0x1e66d0, 0xe0a100, 0x2f9a57].forEach((col, i) => {
-      const x = i % 2 ? 0.042 : -0.042, cy = i < 2 ? 0.042 : -0.042;
-      plate(0.06, 0.042, 0.02, 0.008, mat(col), g, x, cy, 0.038);
+    [0xd32f2f, 0x1e66d0, 0xe0a100, 0x2f9a57, 0x7b4fb3].forEach((col, i) => {
+      const x = i === 4 ? 0 : i % 2 ? 0.05 : -0.05, cy = i === 4 ? 0 : i < 2 ? 0.05 : -0.05;
+      plate(0.052, 0.036, 0.02, 0.008, mat(col), g, x, cy, 0.038);
       for (const sx of [-0.016, 0.016]) disc(0.008, 0.006, metal, g, x + sx, cy, 0.053);
     });
   } else {
     plate(0.14, 0.14, 0.022, 0.016, white, g);
-    if (kind === 'switch') {
+    if (kind === 'switch' || kind === 'vv') {
       plate(0.092, 0.092, 0.004, 0.008, mat(0xd8d5cd), g, 0, 0, 0.015);
       d.lever = new THREE.Group();
       d.lever.position.z = 0.025;
       plate(0.078, 0.082, 0.012, 0.01, white, d.lever);
       d.lever.userData.target = d.lever.rotation.x = 0.25;
       g.add(d.lever);
+      if (kind === 'vv') label('\u21C5', 0.04, 0.05, d.lever, 0, 0, 0.012);
     } else {
       add(new THREE.TorusGeometry(0.047, 0.006, 10, 32), white, g, 0, 0, 0.017);
       disc(0.043, 0.004, mat(0xc9c6bd), g, 0, 0, 0.016);
@@ -245,6 +247,7 @@ function nets() {
   const join = (p, q) => { parent[find(p)] = find(q); };
   for (const w of wires) join(key(w.a.d, w.a.t), key(w.b.d, w.b.t));
   for (const d of devices) if (d.kind === 'switch' && d.on) join(key(d, '1'), key(d, '2'));
+  for (const d of devices) if (d.kind === 'vv') join(key(d, 'C'), key(d, d.on ? '2' : '1'));
   return find;
 }
 const powered = () => main && breaker;
@@ -323,7 +326,7 @@ function update() {
 }
 
 // ---------- tools and close-up sheet ----------
-const TOOLS = { use: 'Use', wire: 'Wire', driver: 'Tester screwdriver', probes: '2-probe tester', socket: '+ Socket', switch: '+ Switch', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
+const TOOLS = { use: 'Use', wire: 'Wire', driver: 'Tester screwdriver', probes: '2-probe tester', socket: '+ Socket', switch: '+ Switch', vv: '+ Va-et-vient', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
 const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
 let openedAt = -1000, doomed = null, tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
@@ -451,7 +454,7 @@ function tap(x, y) {
     navigator.vibrate?.(30);
     return update();
   }
-  if (d.kind === 'switch') { d.on = !d.on; return update(); }
+  if (d.kind === 'switch' || d.kind === 'vv') { d.on = !d.on; return update(); }
   say(`${KINDS[d.kind].name}: ${d.works ? 'working' : 'no electricity'}.`);
 }
 
