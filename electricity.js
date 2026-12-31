@@ -98,7 +98,7 @@ function place(obj, u, y, out = 0) {
 }
 const concrete = rough(paint(512, 512, plain('#a8a49c', 9000), 4, 1));
 const walls = WALLS.map(([start, len]) => {
-  const m = add(new THREE.PlaneGeometry(len, 2.8), rough(bricks(len)));
+  const m = add(new THREE.PlaneGeometry(len, 2.8), mat(0xb4b4b4, { map: bricks(len), roughness: 0.95 }));
   place(m, start + len / 2, 1.4);
   place(box(len, 0.2, 0.024, concrete), start + len / 2, 2.7); // ring beam
   for (const u of [start + 0.11, start + len - 0.11]) place(box(0.22, 2.6, 0.016, concrete), u, 1.3); // posts
