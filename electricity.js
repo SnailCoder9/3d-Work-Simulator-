@@ -15,6 +15,28 @@ const resize = () => {
   camera.updateProjectionMatrix();
 };
 addEventListener('resize', resize);
+
+let audio;
+addEventListener('pointerdown', () => { audio ||= new AudioContext(); audio.resume(); });
+function tone(freq, end, time, type = 'square', volume = 0.15, delay = 0) {
+  if (!audio) return;
+  const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(end, t + time);
+  g.gain.setValueAtTime(volume, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + time);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + time);
+}
+const sfx = {
+  switch: () => { tone(1800, 500, 0.03); tone(900, 200, 0.04, 'square', 0.08, 0.035); },
+  breaker: () => { tone(220, 50, 0.12, 'triangle', 0.5); tone(1200, 300, 0.03); },
+  short: () => { for (let i = 0; i < 9; i++) tone(2500 - i * 220, 60, 0.07, 'sawtooth', 0.25, i * 0.035); tone(90, 35, 0.4, 'triangle', 0.5, 0.05); },
+  shock: () => { tone(110, 100, 0.35, 'sawtooth', 0.25); tone(117, 108, 0.35, 'sawtooth', 0.25); },
+  connect: () => { tone(600, 900, 0.07, 'sine', 0.2); },
+  place: () => { tone(300, 150, 0.08, 'triangle', 0.35); },
+};
 resize();
 scene.add(new THREE.HemisphereLight(0xdde6ff, 0x55443a, 1.25));
 const sun = new THREE.DirectionalLight(0xfff0dd, 0.7);
@@ -98,7 +120,7 @@ function place(obj, u, y, out = 0) {
 }
 const concrete = rough(paint(512, 512, plain('#a8a49c', 9000), 4, 1));
 const walls = WALLS.map(([start, len]) => {
-  const m = add(new THREE.PlaneGeometry(len, 2.8), mat(0xb4b4b4, { map: bricks(len), roughness: 0.95 }));
+  const m = add(new THREE.PlaneGeometry(len, 2.8), mat(0x999999, { map: bricks(len), roughness: 0.95 }));
   place(m, start + len / 2, 1.4);
   place(box(len, 0.2, 0.024, concrete), start + len / 2, 2.7); // ring beam
   for (const u of [start + 0.11, start + len - 0.11]) place(box(0.22, 2.6, 0.016, concrete), u, 1.3); // posts
@@ -255,16 +277,7 @@ function addWire(a, b, color) {
   };
   const front = route(0.025);
   for (let i = 1; i < front.length; i++) {
-    const p = front[i - 1], q = front[i], len = p.distanceTo(q);
-    const hidden = Math.floor(len / 1.4), at = (m) => p.clone().lerp(q, m / len);
-    let from = 0;
-    for (let k = 1; k <= hidden; k++) {
-      const mid = len * k / (hidden + 1), into = at(mid - 0.2), out = at(mid + 0.2);
-      segment(group, at(from), into, 0.012, material);
-      for (const hole of [into, out]) box(0.03, 0.03, 0.03, dark, group, hole.x, hole.y, hole.z);
-      from = mid + 0.2;
-    }
-    segment(group, at(from), q, 0.012, material);
+    segment(group, front[i - 1], front[i], 0.012, material);
   }
   scene.add(group);
   wires.push({ a, b, group, color });
@@ -329,6 +342,7 @@ function update() {
   const L = find(key(panel, 'L')), N = find(key(panel, 'N'));
   if (powered() && L === N) {
     breaker = false;
+    sfx.short();
     say('SPARK! Live met neutral. The breaker switched off.');
     $('flash').style.transition = 'none'; $('flash').style.opacity = 0.9;
     setTimeout(() => { $('flash').style.transition = ''; $('flash').style.opacity = 0; }, 60);
@@ -386,12 +400,12 @@ function open(title) {
   openedAt = performance.now();
 }
 const close = () => { $('sheet').hidden = true; };
-function shock() { say('Electric shock! Switch the power off before touching wires.'); navigator.vibrate?.([80, 40, 80]); }
+function shock() { sfx.shock(); say('Electric shock! Switch the power off before touching wires.'); navigator.vibrate?.([80, 40, 80]); }
 
 function panelSheet() {
   open('Panel by the door');
-  button(row(), `Main breaker: ${main ? 'ON' : 'OFF'}`, () => { main = !main; update(); panelSheet(); }, main);
-  button(row(), `Room breaker: ${breaker ? 'ON' : 'OFF'}`, () => { breaker = !breaker; update(); panelSheet(); }, breaker);
+  button(row(), `Main breaker: ${main ? 'ON' : 'OFF'}`, () => { main = !main; sfx.breaker(); update(); panelSheet(); }, main);
+  button(row(), `Room breaker: ${breaker ? 'ON' : 'OFF'}`, () => { breaker = !breaker; sfx.breaker(); update(); panelSheet(); }, breaker);
   button(row(), 'Close', close);
 }
 function wireSheet(d) {
@@ -409,7 +423,7 @@ function wireSheet(d) {
       if (!start) { start = { d, t }; return say('Now tap the device for the other end.'); }
       if (start.d === d && start.t === t) return;
       if (isLive(start.d, start.t)) return shock();
-      addWire(start, { d, t }, COLORS[color]);
+      addWire(start, { d, t }, COLORS[color]); sfx.connect();
       start = null; say('Wire connected.'); update();
     });
     if (mine.length && !start) {
@@ -457,13 +471,21 @@ function tap(x, y) {
   const hit = ray.intersectObjects([...walls, ceiling, ...devices.map((d) => d.group)])[0];
   if (!hit) return;
   const d = hit.object.userData.device;
+  const lever = hit.object.userData.lever;
+  if (lever !== undefined) {
+    if (lever) breaker = !breaker; else main = !main;
+    sfx.breaker();
+    navigator.vibrate?.(30);
+    return update();
+  }
   if (KINDS[tool]) {
     if (d) return;
-    if (hit.object === ceiling) { addDevice(tool, 0, 2.8, { x: hit.point.x, z: hit.point.z }); return update(); }
+    if (hit.object === ceiling) { sfx.place(); addDevice(tool, 0, 2.8, { x: hit.point.x, z: hit.point.z }); return update(); }
     const i = walls.indexOf(hit.object);
     const [s, , wx, wz, dx, dz] = WALLS[i];
     const u = s + (hit.point.x - wx) * dx + (hit.point.z - wz) * dz;
     if (i === 2 && u > 13.9 && u < 15.1 && hit.point.y < 2.2) return say('That is the door.');
+    sfx.place();
     addDevice(tool, u, THREE.MathUtils.clamp(hit.point.y, 0.25, 2.3));
     return update();
   }
@@ -479,14 +501,8 @@ function tap(x, y) {
     scene.remove(d.group);
     return update();
   }
-  if (d === panel) {
-    const i = hit.object.userData.lever;
-    if (i === undefined) return panelSheet();
-    if (i) breaker = !breaker; else main = !main;
-    navigator.vibrate?.(30);
-    return update();
-  }
-  if (d.kind === 'switch' || d.kind === 'vv') { d.on = !d.on; return update(); }
+  if (d === panel) return panelSheet();
+  if (d.kind === 'switch' || d.kind === 'vv') { d.on = !d.on; sfx.switch(); return update(); }
   say(`${KINDS[d.kind].name}: ${d.works ? 'working' : 'no electricity'}.`);
 }
 
