@@ -106,7 +106,7 @@ const walls = WALLS.map(([start, len]) => {
 });
 const floor = add(new THREE.PlaneGeometry(6, 5), rough(paint(512, 512, plain('#77736c', 14000), 3, 2.5)));
 floor.rotation.x = -Math.PI / 2;
-const ceiling = add(new THREE.PlaneGeometry(6, 5), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#6f685f', 9000), 3, 2.5) }), scene, 0, 2.8, 0);
+const ceiling = add(new THREE.PlaneGeometry(6, 5), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#4b4d4f', 9000), 3, 2.5) }), scene, 0, 2.8, 0);
 ceiling.rotation.x = Math.PI / 2;
 
 const door = new THREE.Group();
@@ -234,7 +234,7 @@ function addWire(a, b, color) {
     segment(group, front[i - 1], front[i], 0.012, material);
   }
   scene.add(group);
-  wires.push({ a, b, group });
+  wires.push({ a, b, group, color });
 }
 
 // ---------- electricity: only "what is joined to what" ----------
@@ -249,6 +249,40 @@ function nets() {
 }
 const powered = () => main && breaker;
 const isLive = (d, t) => powered() && nets()(key(d, t)) === nets()(key(panel, 'L'));
+
+const SAVE = 'worksim.electricity.v1';
+let resetting = false;
+function save() {
+  if (resetting) return;
+  const end = (e) => [e.d.id, e.t];
+  const p = camera.position, r = camera.rotation;
+  try {
+    localStorage.setItem(SAVE, JSON.stringify({
+      main, breaker, view: [p.x, p.z, r.x, r.y],
+      devices: devices.map((d) => [d.id, d.kind, d.u, d.y, d.c ?? null, d.on]),
+      wires: wires.map((w) => [end(w.a), end(w.b), w.color]),
+    }));
+  } catch { say('Could not save on this phone.'); }
+}
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE));
+    if (!data) return;
+    for (const [id, kind, u, y, c, on] of data.devices) {
+      const d = kind === 'panel' ? panel : addDevice(kind, u, y, c);
+      d.id = id; d.on = on;
+      nextId = Math.max(nextId, id + 1);
+    }
+    const end = ([id, t]) => ({ d: devices.find((d) => d.id === id), t });
+    for (const [a, b, color] of data.wires) addWire(end(a), end(b), color);
+    ({ main, breaker } = data);
+    const [x, z, rx, ry] = data.view;
+    camera.position.set(x, 1.6, z);
+    camera.rotation.set(rx, ry, 0);
+  } catch { say('The saved game could not be loaded.'); }
+}
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', save);
 
 function update() {
   let find = nets();
@@ -279,6 +313,7 @@ function update() {
     panel.flags[i].material.color.set(on ? 0xd32f2f : 0x2e9e4f);
   });
   for (const d of devices) if (d.lever) d.lever.userData.target = d.on ? -0.25 : 0.25;
+  save();
 }
 
 // ---------- tools and close-up sheet ----------
@@ -295,6 +330,13 @@ function button(parent, text, onClick, on) {
 function drawTools() {
   $('tools').replaceChildren();
   for (const [k, text] of Object.entries(TOOLS)) button($('tools'), text, () => { tool = k; start = null; doomed = null; $('sheet').hidden = true; drawTools(); }, k === tool);
+  let sure = false;
+  const reset = button($('tools'), 'Reset', () => {
+    if (!sure) { sure = true; reset.textContent = 'Erase all?'; return; }
+    resetting = true;
+    localStorage.removeItem(SAVE);
+    location.reload();
+  });
 }
 const row = () => $('sheet').appendChild(document.createElement('div'));
 function open(title) {
@@ -419,4 +461,5 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 drawTools();
+load();
 update();
