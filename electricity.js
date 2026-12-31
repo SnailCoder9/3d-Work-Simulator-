@@ -68,11 +68,13 @@ const KINDS = {
   socket: { name: 'Socket', terms: ['L', 'N'] },
   switch: { name: 'Switch', terms: ['1', '2'] },
   light: { name: 'Light', terms: ['L', 'N'] },
+  box: { name: 'Boîte', terms: ['L', 'N', 'R1', 'R2'] },
 };
 let devices = [], wires = [], nextId = 1, main = false, breaker = false;
 
-function addDevice(kind, u, y) {
-  const d = { id: nextId++, kind, u, y, on: false, group: new THREE.Group() };
+const ceiling = scene.children.at(-1);
+function addDevice(kind, u, y, c) {
+  const d = { id: nextId++, kind, u, y, c, on: false, group: new THREE.Group() };
   const g = d.group;
   if (kind === 'panel') {
     box(0.5, 0.4, 0.1, mat(0xe8e8e2), g);
@@ -81,6 +83,9 @@ function addDevice(kind, u, y) {
     box(0.14, 0.14, 0.05, mat(0x333333), g);
     d.bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 12), mat(0xdddddd));
     d.bulb.position.z = 0.1; g.add(d.bulb);
+  } else if (kind === 'box') {
+    box(0.2, 0.2, 0.04, mat(0xd8d2c4), g);
+    ['#d32f2f', '#1e66d0', '#222222', '#222222'].forEach((col, i) => box(0.04, 0.04, 0.02, mat(col), g).position.set(i % 2 ? 0.045 : -0.045, i < 2 ? 0.045 : -0.045, 0.025));
   } else {
     box(0.13, 0.13, 0.04, mat(0xf2f0ea), g);
     if (kind === 'switch') d.lever = box(0.05, 0.08, 0.02, mat(0xcccccc), g);
@@ -89,7 +94,7 @@ function addDevice(kind, u, y) {
     else { d.led = box(0.02, 0.02, 0.01, mat(0x444444), g); d.led.position.set(0.04, 0.04, 0.025); }
   }
   g.traverse((o) => { o.userData.device = d; });
-  place(g, u, y, 0.06);
+  if (c) { g.position.set(c.x, 2.74, c.z); g.rotation.x = Math.PI / 2; } else place(g, u, y, 0.06);
   scene.add(g);
   devices.push(d);
   return d;
@@ -97,7 +102,7 @@ function addDevice(kind, u, y) {
 const panel = addDevice('panel', 13, 1.5);
 
 // ---------- wiring in grooves ----------
-const groove = mat(0x3a2d27);
+const groove = mat(0x9b9186); // chased channel, mortar coloured
 function segment(group, a, b, size, material) {
   const m = box(size, size, a.distanceTo(b) + size, material, group);
   m.position.copy(a).add(b).multiplyScalar(0.5);
@@ -106,16 +111,26 @@ function segment(group, a, b, size, material) {
 function addWire(a, b, color) {
   const group = new THREE.Group(), material = mat(color);
   const lane = (wires.length % 5) * 0.015, top = 2.45 + lane;
-  const from = a.d.u + lane - 0.03, to = b.d.u + lane - 0.03;
+  // a ceiling device reaches the walls by the shortest way
+  const nearest = ({ x, z }) => [[x + 3, z + 2.5], [11 + 3 - x, 3 - x], [11 + 3 - x, 2.5 - z], [17 + 2.5 - z, x + 3]]
+    .map(([u, dist], i) => ({ u: [x + 3, 6 + z + 2.5, 11 + 3 - x, 17 + 2.5 - z][i], dist: [z + 2.5, 3 - x, 2.5 - z, x + 3][i] }))
+    .sort((p, q) => p.dist - q.dist)[0].u;
+  const wallU = (e) => (e.d.c ? nearest(e.d.c) : e.d.u) + lane - 0.03;
+  const from = wallU(a), to = wallU(b);
   let delta = ((to - from) % 22 + 22) % 22;
   if (delta > 11) delta -= 22;
   const corners = [0, 6, 11, 17].map((c) => ((c - from) * Math.sign(delta) % 22 + 22) % 22).filter((s) => s < Math.abs(delta)).sort((p, q) => p - q);
-  const path = [[from, a.d.y], [from, top], ...corners.map((s) => [from + s * Math.sign(delta), top]), [from + delta, top], [from + delta, b.d.y]];
-  const points = path.map(([u, y]) => { const o = new THREE.Object3D(); place(o, u, y, 0.015); return o.position; });
-  for (let i = 1; i < points.length; i++) {
-    segment(group, points[i - 1], points[i], 0.025, groove);
-    const lift = (p) => { const q = p.clone(); q.x *= 0.993; q.z *= 0.993; return q; };
-    segment(group, lift(points[i - 1]), lift(points[i]), 0.009, material);
+  const route = (out) => {
+    const onWall = (u, y) => { const o = new THREE.Object3D(); place(o, u, y, out); return o.position; };
+    const onCeiling = ({ x, z }) => new THREE.Vector3(x + lane, 2.8 - out, z + lane);
+    if (a.d.c && b.d.c) return [onCeiling(a.d.c), onCeiling({ x: b.d.c.x, z: a.d.c.z }), onCeiling(b.d.c)];
+    const end = (e, u) => (e.d.c ? [onCeiling(e.d.c), onWall(u, 2.8 - out)] : [onWall(u, e.d.y)]);
+    return [...end(a, from), onWall(from, top), ...corners.map((s) => onWall(from + s * Math.sign(delta), top)), onWall(from + delta, top), ...end(b, from + delta).reverse()];
+  };
+  const back = route(0.005), front = route(0.025);
+  for (let i = 1; i < back.length; i++) {
+    segment(group, back[i - 1], back[i], 0.028, groove);
+    segment(group, front[i - 1], front[i], 0.012, material);
   }
   scene.add(group);
   wires.push({ a, b, group });
@@ -153,7 +168,7 @@ function update() {
     if (d.bulb) {
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < 4) { place(lights[used], d.u, d.y, 0.3); lights[used++].intensity = 4; }
+      if (d.works && used < 4) { if (d.c) lights[used].position.set(d.c.x, 2.4, d.c.z); else place(lights[used], d.u, d.y, 0.3); lights[used++].intensity = 4; }
     }
   }
   lights.slice(used).forEach((l) => { l.intensity = 0; });
@@ -162,7 +177,7 @@ function update() {
 }
 
 // ---------- tools and close-up sheet ----------
-const TOOLS = { use: 'Use', wire: 'Wire', socket: '+ Socket', switch: '+ Switch', light: '+ Light', remove: 'Remove' };
+const TOOLS = { use: 'Use', wire: 'Wire', socket: '+ Socket', switch: '+ Switch', light: '+ Light', box: '+ Boîte', remove: 'Remove' };
 const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
 let tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
@@ -191,13 +206,15 @@ function panelSheet() {
   button(row(), 'Close', close);
 }
 function wireSheet(d) {
-  open(`${KINDS[d.kind].name}: ${start ? 'choose the other end' : 'choose a terminal'}`);
+  const label = (e) => `${KINDS[e.d.kind].name}${e.d === panel ? '' : ' ' + e.d.id} ${e.t}`;
+  open(start ? `From ${label(start)}: now pick the other end on ${KINDS[d.kind].name}` : `${KINDS[d.kind].name}: choose a terminal`);
   const colors = row();
   for (const c of Object.keys(COLORS)) button(colors, c, () => { color = c; wireSheet(d); }, c === color);
   for (const t of KINDS[d.kind].terms) {
     const mine = wires.filter((w) => [w.a, w.b].some((e) => e.d === d && e.t === t));
     const r = row();
-    button(r, `Terminal ${t} (${mine.length} wire${mine.length === 1 ? '' : 's'})`, () => {
+    const to = mine.map((w) => label(w.a.d === d && w.a.t === t ? w.b : w.a)).join(', ');
+    button(r, `Terminal ${t}${to ? ' → ' + to : ''}`, () => {
       close();
       if (isLive(d, t)) return shock();
       if (!start) { start = { d, t }; return say('Now tap the device for the other end.'); }
@@ -219,11 +236,12 @@ function wireSheet(d) {
 const ray = new THREE.Raycaster();
 function tap(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
-  const hit = ray.intersectObjects([...walls, ...devices.map((d) => d.group)])[0];
+  const hit = ray.intersectObjects([...walls, ceiling, ...devices.map((d) => d.group)])[0];
   if (!hit) return;
   const d = hit.object.userData.device;
   if (KINDS[tool]) {
     if (d) return;
+    if (hit.object === ceiling) { addDevice(tool, 0, 2.8, { x: hit.point.x, z: hit.point.z }); return update(); }
     const i = walls.indexOf(hit.object);
     const [s, , wx, wz, dx, dz] = WALLS[i];
     const u = s + (hit.point.x - wx) * dx + (hit.point.z - wz) * dz;
