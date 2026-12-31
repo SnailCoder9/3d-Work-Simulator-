@@ -8,7 +8,7 @@ const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 50);
 camera.position.set(0, 1.6, 0.5);
 camera.rotation.order = 'YXZ';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 document.body.prepend(renderer.domElement);
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -47,6 +47,7 @@ for (const [color, strength, x, y, z] of [[0xfff0dd, 0.75, 1, 1.6, -0.6], [0xcfd
   scene.add(light);
 }
 const lights = Array.from({ length: 8 }, () => scene.add(new THREE.PointLight(0xffd595, 0, 9, 1.5)).children.at(-1));
+lights.forEach((l) => { l.visible = false; }); // unused lamps cost nothing
 
 // ---------- look ----------
 function paint(w, h, draw, rx = 1, ry = 1) {
@@ -137,7 +138,7 @@ function wall([x1, z1, x2, z2], h, y) {
     t.offset.y = (y - h / 2) % 1;
     return t;
   });
-  return add(new THREE.BoxGeometry(w, h, d), mat(0xa3a3a3, { map, bumpMap, bumpScale: 2, roughness: 0.92 }), scene, (x1 + x2) / 2, y, (z1 + z2) / 2);
+  return add(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: 0xa3a3a3, map }), scene, (x1 + x2) / 2, y, (z1 + z2) / 2);
 }
 const walls = [
   ...SOLID.map((s) => wall(s, HEIGHT, HEIGHT / 2)),
@@ -196,7 +197,7 @@ const planks = paint(1024, 512, (g) => {
 });
 const FLOOR_W = X(1118) - X(142), FLOOR_D = Z(778) - Z(88);
 planks.repeat.set(FLOOR_W / 2.4, FLOOR_D / 1.2);
-const floor = add(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), mat(0xffffff, { map: planks, roughness: 0.38 }));
+const floor = add(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), rough(planks));
 floor.rotation.x = -Math.PI / 2;
 const ceiling = add(new THREE.PlaneGeometry(FLOOR_W, FLOOR_D), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#64666b', 9000), 7, 6) }), scene, 0, HEIGHT, 0);
 ceiling.rotation.x = Math.PI / 2;
@@ -456,10 +457,10 @@ function update() {
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
       d.bulb.material.opacity = d.works ? 1 : 0.75;
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, HEIGHT - 0.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used++].intensity = 10; }
+      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, HEIGHT - 0.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used].visible = true; lights[used++].intensity = 10; }
     }
   }
-  lights.slice(used).forEach((l) => { l.intensity = 0; });
+  lights.slice(used).forEach((l) => { l.visible = false; });
   [main, breaker].forEach((on, i) => {
     panel.levers[i].userData.target = on ? -0.6 : 0.6;
     panel.flags[i].material.color.set(on ? 0xd32f2f : 0x2e9e4f);
