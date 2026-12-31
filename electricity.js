@@ -8,6 +8,8 @@ camera.position.set(0, 1.6, 0.5);
 camera.rotation.order = 'YXZ';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
 document.body.prepend(renderer.domElement);
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -16,11 +18,11 @@ const resize = () => {
 };
 addEventListener('resize', resize);
 resize();
-scene.add(new THREE.HemisphereLight(0xdde6ff, 0x55443a, 1.7));
-const sun = new THREE.DirectionalLight(0xfff0dd, 1.1);
+scene.add(new THREE.HemisphereLight(0xdde6ff, 0x55443a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff0dd, 0.35);
 sun.position.set(1, 2, -1);
 scene.add(sun);
-const lights = Array.from({ length: 4 }, () => scene.add(new THREE.PointLight(0xffd28a, 0, 7)).children.at(-1));
+const lights = Array.from({ length: 4 }, () => scene.add(new THREE.PointLight(0xffd9a0, 0, 16, 1.1)).children.at(-1));
 
 // ---------- look ----------
 function paint(w, h, draw, rx = 1, ry = 1) {
@@ -104,9 +106,18 @@ const walls = WALLS.map(([start, len]) => {
   for (const u of [start + 0.11, start + len - 0.11]) place(box(0.22, 2.6, 0.016, concrete), u, 1.3); // posts
   return m;
 });
-const floor = add(new THREE.PlaneGeometry(6, 5), rough(paint(512, 512, plain('#77736c', 14000), 3, 2.5)));
+// 60 cm ceramic tiles, four to a texture
+const tiles = paint(512, 512, (g) => {
+  g.fillStyle = '#6f6a62'; g.fillRect(0, 0, 512, 512);
+  for (const x of [0, 256]) for (const y of [0, 256]) {
+    g.fillStyle = (x + y) % 512 ? '#c9bda8' : '#d3c8b4';
+    g.fillRect(x + 3, y + 3, 250, 250);
+  }
+  speckle(g, 512, 512, 2600, 2);
+}, 5, 5 / 1.2);
+const floor = add(new THREE.PlaneGeometry(6, 5), mat(0xffffff, { map: tiles, roughness: 0.3 }));
 floor.rotation.x = -Math.PI / 2;
-const ceiling = add(new THREE.PlaneGeometry(6, 5), new THREE.MeshBasicMaterial({ map: paint(512, 512, plain('#4b4d4f', 9000), 3, 2.5) }), scene, 0, 2.8, 0);
+const ceiling = add(new THREE.PlaneGeometry(6, 5), rough(paint(512, 512, plain('#b4b0a8', 7000), 3, 2.5)), scene, 0, 2.8, 0);
 ceiling.rotation.x = Math.PI / 2;
 
 const door = new THREE.Group();
@@ -170,8 +181,8 @@ function addDevice(kind, u, y, c) {
     disc(0.032, 0.05, metal, g, 0, 0, 0.03);
     for (const z of [0.025, 0.04]) add(new THREE.TorusGeometry(0.033, 0.003, 8, 24), metal, g, 0, 0, z);
     d.bulb = add(new THREE.SphereGeometry(0.065, 24, 18), mat(0xe8eef0, { transparent: true, opacity: 0.75, roughness: 0.1 }), g, 0, 0, 0.11);
-    d.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, depthWrite: false }));
-    d.halo.scale.set(0.55, 0.55, 1); d.halo.position.z = 0.12; d.halo.visible = false; d.halo.raycast = () => {};
+    d.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+    d.halo.scale.set(0.8, 0.8, 1); d.halo.position.z = 0.12; d.halo.visible = false; d.halo.raycast = () => {};
     g.add(d.halo);
   } else if (kind === 'box') {
     plate(0.22, 0.22, 0.04, 0.025, mat(0x8d98a3), g);
@@ -213,7 +224,7 @@ function segment(group, a, b, size, material) {
   m.lookAt(b);
 }
 function addWire(a, b, color) {
-  const group = new THREE.Group(), material = mat(color);
+  const group = new THREE.Group(), material = mat(color, { emissive: color, emissiveIntensity: 0.25 });
   const lane = (wires.length % 5) * 0.015, top = 2.45 + lane;
   // a ceiling device reaches the walls by the shortest way
   const nearest = ({ x, z }) => [[x + 3, z + 2.5], [11 + 3 - x, 3 - x], [11 + 3 - x, 2.5 - z], [17 + 2.5 - z, x + 3]]
@@ -233,7 +244,16 @@ function addWire(a, b, color) {
   };
   const front = route(0.025);
   for (let i = 1; i < front.length; i++) {
-    segment(group, front[i - 1], front[i], 0.012, material);
+    const p = front[i - 1], q = front[i], len = p.distanceTo(q);
+    const hidden = Math.floor(len / 1.4), at = (m) => p.clone().lerp(q, m / len);
+    let from = 0;
+    for (let k = 1; k <= hidden; k++) {
+      const mid = len * k / (hidden + 1), into = at(mid - 0.2), out = at(mid + 0.2);
+      segment(group, at(from), into, 0.012, material);
+      for (const hole of [into, out]) box(0.03, 0.03, 0.03, dark, group, hole.x, hole.y, hole.z);
+      from = mid + 0.2;
+    }
+    segment(group, at(from), q, 0.012, material);
   }
   scene.add(group);
   wires.push({ a, b, group, color });
@@ -312,8 +332,9 @@ function update() {
     if (d.bulb) {
       d.halo.visible = d.works;
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
+      d.bulb.material.opacity = d.works ? 1 : 0.75;
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < 4) { if (d.c) lights[used].position.set(d.c.x, 2.4, d.c.z); else place(lights[used], d.u, d.y, 0.3); lights[used++].intensity = 4; }
+      if (d.works && used < 4) { if (d.c) lights[used].position.set(d.c.x, 2.25, d.c.z); else place(lights[used], d.u, d.y, 0.45); lights[used++].intensity = 7; }
     }
   }
   lights.slice(used).forEach((l) => { l.intensity = 0; });
@@ -484,6 +505,7 @@ view.onpointermove = (e) => {
 view.onpointerup = (e) => { if (drags.get(e.pointerId)?.moved < 10) tap(e.clientX, e.clientY); drags.delete(e.pointerId); };
 view.onpointercancel = (e) => drags.delete(e.pointerId);
 
+const marker = add(new THREE.TorusGeometry(0.12, 0.008, 8, 40), new THREE.MeshBasicMaterial({ color: 0xf2b705 }));
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const step = Math.min(clock.getDelta(), 0.05) * 2;
@@ -493,6 +515,12 @@ renderer.setAnimationLoop(() => {
   p.x = THREE.MathUtils.clamp(p.x + (side * Math.cos(a) + back * Math.sin(a)) * step, -2.7, 2.7);
   p.z = THREE.MathUtils.clamp(p.z + (back * Math.cos(a) - side * Math.sin(a)) * step, -2.2, 2.2);
   for (const m of [...panel.levers, ...devices.flatMap((d) => d.lever || [])]) m.rotation.x += (m.userData.target - m.rotation.x) * Math.min(1, step * 9);
+  marker.visible = !!start;
+  if (start) {
+    marker.position.copy(start.d.group.position);
+    marker.quaternion.copy(start.d.group.quaternion);
+    marker.scale.setScalar(start.d === panel ? 3 : 1);
+  }
   renderer.render(scene, camera);
 });
 drawTools();
