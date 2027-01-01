@@ -1,5 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS, WALL_SPOTS } from './src/layout.js';
+import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS } from './src/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
@@ -377,22 +377,18 @@ function addWire(a, b, color) {
 }
 
 // ---------- highlighted places to install things ----------
-const SPOT_HEIGHT = { socket: 0.4, switch: 1.25, vv: 1.25, box: 2.45, light: HEIGHT };
 const spotMaterial = new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.4, depthWrite: false });
 const spots = new THREE.Group();
 scene.add(spots);
 function showSpots() {
   spots.clear();
-  const y = SPOT_HEIGHT[tool];
-  if (!y) return;
-  const light = tool === 'light';
-  const geometry = light ? new THREE.CylinderGeometry(0.2, 0.2, 0.02, 32) : new THREE.BoxGeometry(0.18, 0.18, 0.02);
-  for (const s of light ? CEILING_SPOTS : WALL_SPOTS) {
-    if (devices.some((d) => (light ? d.c && Math.hypot(d.c.x - s.x, d.c.z - s.z) < 0.25
-      : d.u && Math.hypot(d.u.x - s.x, d.u.z - s.z) < 0.25 && Math.abs(d.y - y) < 0.3))) continue;
+  if (tool !== 'light') return;
+  const light = true;
+  const geometry = new THREE.CylinderGeometry(0.2, 0.2, 0.02, 32);
+  for (const s of CEILING_SPOTS) {
+    if (devices.some((d) => d.c && Math.hypot(d.c.x - s.x, d.c.z - s.z) < 0.25)) continue;
     const m = new THREE.Mesh(geometry, spotMaterial);
-    m.position.set(s.x, light ? HEIGHT - 0.02 : y, s.z);
-    if (!light) m.rotation.y = s.r;
+    m.position.set(s.x, HEIGHT - 0.02, s.z);
     m.userData.spot = s;
     spots.add(m);
   }
@@ -643,14 +639,39 @@ function testSheet(d, picked = [], lit = null) {
 }
 
 const ray = new THREE.Raycaster();
+
+// where the thing would go: the wall in the middle of the screen
+const ghost = add(new THREE.BoxGeometry(1, 1, 0.03), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.45, depthWrite: false }));
+ghost.visible = false;
+function aim() {
+  ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const hit = ray.intersectObjects([...walls, ceiling, ...doorParts])[0];
+  if (!hit || !walls.includes(hit.object) || Math.abs(hit.face.normal.y) > 0.5) return null;
+  const n = hit.face.normal, at = hit.point;
+  const u = { x: at.x + n.x * 0.06, z: at.z + n.z * 0.06, r: Math.atan2(n.x, n.z) };
+  const top = HEIGHT - 0.12; // a boîte can sit right under the ceiling
+  let y = THREE.MathUtils.clamp(at.y, 0.25, tool === 'box' ? top : HEIGHT - 0.5);
+  if (tool === 'box' && y > top - 0.25) y = top;
+  const free = !devices.some((d) => d.u && Math.hypot(d.u.x - u.x, d.u.z - u.z, d.y - y) < (d === panel ? 0.35 : 0.16));
+  return { u, y, free };
+}
+function showGhost() {
+  const at = KINDS[tool] && tool !== 'light' && $('sheet').hidden ? aim() : null;
+  ghost.visible = !!at;
+  if (!at) return;
+  const size = tool === 'box' ? 0.22 : 0.14;
+  ghost.scale.set(size, size, 1);
+  ghost.position.set(at.u.x, at.y, at.u.z);
+  ghost.rotation.y = at.u.r;
+  ghost.material.color.set(at.free ? 0xffd34d : 0xe53935);
+}
 function tap(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
   const hit = ray.intersectObjects([...spots.children, ...walls, ceiling, ...doorParts, ...devices.map((d) => d.group)])[0];
   const spot = hit?.object.userData.spot;
   if (spot) {
     sfx.place();
-    if (tool === 'light') addDevice(tool, 0, HEIGHT, { x: spot.x, z: spot.z });
-    else addDevice(tool, { x: spot.x, z: spot.z, r: spot.r }, SPOT_HEIGHT[tool]);
+    addDevice('light', 0, HEIGHT, { x: spot.x, z: spot.z });
     return update();
   }
   if (!hit || (!hit.object.userData.device && !walls.includes(hit.object) && hit.object !== ceiling)) return; // a door is in the way
@@ -662,9 +683,17 @@ function tap(x, y) {
     navigator.vibrate?.(30);
     return update();
   }
-  if (KINDS[tool]) {
+  if (tool === 'light') {
     if (!d) say('Tap a yellow highlight to install it.');
     return;
+  }
+  if (KINDS[tool]) {
+    const at = aim();
+    if (!at) return say('Look at a wall first.');
+    if (!at.free) return say('Something is already there.');
+    sfx.place();
+    addDevice(tool, at.u, at.y);
+    return update();
   }
   if (!d) return;
   if (tool === 'wire') return wireSheet(d);
@@ -742,6 +771,7 @@ renderer.setAnimationLoop(() => {
     marker.quaternion.copy(start.d.group.quaternion);
     marker.scale.setScalar(start.d === panel ? 3 : 1);
   }
+  showGhost();
   renderer.render(scene, camera);
 });
 camera.position.set(X(718), 1.6, Z(700));

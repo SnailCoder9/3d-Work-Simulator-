@@ -94,15 +94,3 @@ export const CEILING_SPOTS = ROOMS.flatMap(([a, b, c, d]) => {
   const split = xs.length > 1 || zs.length > 1;
   return [at(0.5, 0.5), ...(split ? halves(xs).flatMap((x) => halves(zs).map((z) => at(x, z))) : [])];
 });
-
-const near = ([x1, z1, x2, z2], x, z) => Math.hypot(x - Math.min(Math.max(x, x1), x2), z - Math.min(Math.max(z, z1), z2));
-export const WALL_SPOTS = SOLID.flatMap((wall) => {
-  const [x1, z1, x2, z2] = wall, alongX = z1 === z2, length = alongX ? x2 - x1 : z2 - z1;
-  const count = Math.floor(length / 0.8);
-  return Array.from({ length: count }, (_, i) => (i + 0.5) / count).flatMap((f) => [-1, 1].map((side) => ({
-    x: x1 + (x2 - x1) * f + (alongX ? 0 : side * OFF),
-    z: z1 + (z2 - z1) * f + (alongX ? side * OFF : 0),
-    r: alongX ? (side > 0 ? 0 : Math.PI) : side * Math.PI / 2,
-  })));
-}).filter((s) => s.x > X(142) && s.x < X(1118) && s.z > Z(88) && s.z < Z(778)
-  && BLOCKS.every((wall) => near(wall, s.x, s.z) > 0.12));
