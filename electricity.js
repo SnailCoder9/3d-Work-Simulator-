@@ -1,4 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
+import { merge } from './src/merge.js';
 import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS } from './src/layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -269,6 +270,13 @@ function softSpot() {
     g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   });
 }
+
+// everything built so far stays put; walls, floor and ceiling stay separate for tapping
+const separate = new Set([...walls, floor, ceiling, ...doorParts]);
+scene.add(merge(scene.children.filter((o) => !o.isLight && !separate.has(o))));
+const doorMesh = merge(doorParts);
+scene.add(doorMesh);
+doorParts.splice(0, doorParts.length, doorMesh);
 
 // ---------- devices ----------
 const KINDS = {
@@ -564,7 +572,7 @@ function drawTools() {
   toolButton($('tools'), 'wire', 'Wire', () => pick('wire'), tool === 'wire');
   toolButton($('tools'), adding ? tool : 'socket', adding ? TOOLS[tool] : '+ Add', () => menu('Add to the house', ADD), adding);
   const name = { driver: 'Screwdriver', probes: '2 probes', remove: 'Remove' }[tool];
-  toolButton($('tools'), checking ? tool : 'driver', name ?? 'Tools', () => menu('Tools', CHECK), checking);
+  toolButton($('tools'), checking ? tool : 'driver', name ?? 'Tools', () => menu(`Tools · ${fps} fps`, CHECK), checking);
 }
 const row = () => $('sheet').appendChild(document.createElement('div'));
 function open(title) {
@@ -745,6 +753,17 @@ view.onpointercancel = (e) => drags.delete(e.pointerId);
 
 const marker = add(new THREE.TorusGeometry(0.12, 0.008, 8, 40), new THREE.MeshBasicMaterial({ color: 0xf2b705 }));
 const clock = new THREE.Clock();
+// count frames; if the phone cannot keep up, draw at a slightly lower resolution
+let fps = 0, frames = 0, since = performance.now();
+function measure() {
+  frames++;
+  const now = performance.now(), time = now - since;
+  if (time < 2000) return;
+  fps = Math.round(frames * 1000 / time);
+  const ratio = renderer.getPixelRatio();
+  if (time < 2500 && fps < 55 && ratio > 0.85) { renderer.setPixelRatio(Math.max(0.85, ratio - 0.15)); resize(); }
+  frames = 0; since = now;
+}
 renderer.setAnimationLoop(() => {
   const step = Math.min(clock.getDelta(), 0.05) * 2.6;
   const side = move.x + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
@@ -771,6 +790,7 @@ renderer.setAnimationLoop(() => {
     marker.quaternion.copy(start.d.group.quaternion);
     marker.scale.setScalar(start.d === panel ? 3 : 1);
   }
+  measure();
   showGhost();
   renderer.render(scene, camera);
 });
