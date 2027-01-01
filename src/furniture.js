@@ -21,7 +21,7 @@ const ITEMS = [
   ['cardboard-box', salonEast - 0.1, south - 0.1, FRONT.north, { ax: 1, az: 1, scale: 1.4 }],
   // bathroom
   ['shower', west, salonNorth - 2 * WALL, FRONT.south, { ax: -1, az: 1 }],
-  ['toilet', -6.6, north, FRONT.south, { az: -1, scale: 1.9, turn: -Math.PI / 2 }],
+  ['toilet', -6.6, north, FRONT.south, { az: -1, scale: 1.9 }],
   ['bathroomSink', -4.9, north, FRONT.south, { az: -1 }],
   ['bathroomMirror', -4.9, north, FRONT.south, { az: -1, y: 1.35, walk: true }],
   // storage
@@ -31,7 +31,7 @@ const ITEMS = [
   ...['kitchenCabinet', 'kitchenStove', 'kitchenSink', 'kitchenCabinet', 'kitchenFridgeBuiltIn']
     .map((name, i) => [name, 2.7 + i * 0.95, north, FRONT.south, { ax: -1, az: -1 }]),
   // W.C.
-  ['toilet', far, -0.65, FRONT.west, { ax: 1, scale: 1.9, turn: -Math.PI / 2 }],
+  ['toilet', far, -0.65, FRONT.west, { ax: 1, scale: 1.9 }],
   ['bathroomSink', 5.3, wcNorth, FRONT.south, { az: -1, scale: 1.7 }],
   // bedroom
   ['bedDouble', far, south, FRONT.north, { ax: 1, az: 1, scale: 1.6 }],

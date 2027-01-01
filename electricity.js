@@ -317,10 +317,27 @@ function addDevice(kind, u, y, c) {
   if (kind === 'panel') {
     // built by buildPanel()
   } else if (kind === 'light') {
-    disc(0.075, 0.03, white, g, 0, 0, -0.005);
-    disc(0.032, 0.05, metal, g, 0, 0, 0.03);
-    for (const z of [0.025, 0.04]) add(new THREE.TorusGeometry(0.033, 0.003, 8, 24), metal, g, 0, 0, z);
-    d.bulb = add(new THREE.SphereGeometry(0.065, 24, 18), mat(0xe8eef0, { transparent: true, opacity: 0.75, roughness: 0.1 }), g, 0, 0, 0.11);
+    // the fitting depends on the room: tube in the kitchen, sealed lamps where there is water
+    const glass = mat(0xe8eef0, { transparent: true, opacity: 0.75, roughness: 0.1 });
+    const at = c || u, northRow = at.z < Z(274), kitchen = northRow && at.x > X(718), bathroom = northRow && at.x < X(490);
+    if (kitchen) { // long fluorescent tube
+      box(0.98, 0.1, 0.035, white, g, 0, 0, 0.005);
+      for (const x of [-0.47, 0.47]) box(0.04, 0.07, 0.07, metal, g, x, 0, 0.05);
+      d.bulb = add(new THREE.CylinderGeometry(0.028, 0.028, 0.9, 16), glass, g, 0, 0, 0.065);
+      d.bulb.rotation.z = Math.PI / 2;
+    } else if (bathroom) { // round sealed lamp; a smaller caged one by the shower
+      const shower = at.x < X(142) + 1.8, r = shower ? 0.09 : 0.16;
+      disc(r + 0.025, 0.035, shower ? metal : white, g, 0, 0, 0);
+      d.bulb = add(new THREE.SphereGeometry(r, 24, 12), glass, g, 0, 0, 0.018);
+      d.bulb.scale.z = 0.45;
+      add(new THREE.TorusGeometry(r, 0.012, 8, 32), metal, g, 0, 0, 0.022);
+      if (shower) for (const [w, h] of [[2 * r, 0.012], [0.012, 2 * r]]) box(w, h, 0.012, metal, g, 0, 0, 0.066);
+    } else {
+      disc(0.075, 0.03, white, g, 0, 0, -0.005);
+      disc(0.032, 0.05, metal, g, 0, 0, 0.03);
+      for (const z of [0.025, 0.04]) add(new THREE.TorusGeometry(0.033, 0.003, 8, 24), metal, g, 0, 0, z);
+      d.bulb = add(new THREE.SphereGeometry(0.065, 24, 18), glass, g, 0, 0, 0.11);
+    }
     d.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
     d.halo.scale.set(0.7, 0.7, 1); d.halo.position.z = 0.12; d.halo.visible = false; d.halo.raycast = () => {};
     g.add(d.halo);
@@ -681,7 +698,11 @@ function drawTools() {
 }
 const row = () => $('sheet').appendChild(document.createElement('div'));
 function open(title) {
-  $('sheet').replaceChildren(Object.assign(document.createElement('strong'), { textContent: title }));
+  // the title and a way out stay at the top, however long the menu is
+  const head = document.createElement('header');
+  const x = Object.assign(document.createElement('button'), { textContent: '✕', ariaLabel: 'Close menu', onclick: () => { start = null; close(); } });
+  head.append(Object.assign(document.createElement('strong'), { textContent: title }), x);
+  $('sheet').replaceChildren(head);
   $('sheet').hidden = false;
   openedAt = performance.now();
 }
@@ -810,6 +831,7 @@ function showGhost() {
   ghost.material.color.set(at.free ? 0xffd34d : 0xe53935);
 }
 function tap(x, y) {
+  if (!$('sheet').hidden) { start = null; return close(); } // tapping outside a menu closes it
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
   const hit = ray.intersectObjects([...spots.children, ...walls, ceiling, ...doorParts, ...devices.map((d) => d.group)])[0];
   const spot = hit?.object.userData.spot;
