@@ -279,15 +279,31 @@ scene.add(doorMesh);
 doorParts.splice(0, doorParts.length, doorMesh);
 
 // ---------- devices ----------
+// the tableau: rails of 13 modules. The différentiel takes 2, each disjoncteur 1.
+const ROWS = 3, SLOTS = 13, MAIN_X = -0.47;
+const slotX = (slot) => -0.33 + (slot + 0.5) * 0.055;
+const rowY = (row) => (1 - row) * 0.24;
+let mods = [], combs = [false, false, false], nextM = 1;
+const modX = (m) => (m.type === 'id' ? (slotX(0) + slotX(1)) / 2 : slotX(m.slot));
+const modName = (m) => (m.type === 'id' ? `Différentiel ${m.row + 1}` : `Disjoncteur ${m.row + 1}.${m.slot - 1}`);
+// iL/iN are the top (input) terminals, oL/oN the bottom (output) ones
+const modTerms = (m) => ['iL', 'iN', 'oL', 'oN'].map((t) => t + m.m);
+const modOf = (t) => mods.find((m) => m.m === Number(t.slice(2)));
+const termsOf = (d, mod) => (d.kind !== 'panel' ? KINDS[d.kind].terms : mod ? modTerms(mod) : ['L', 'N']);
+const termName = (d, t) => {
+  if (d.kind !== 'panel') return `${KINDS[d.kind].name} ${d.id} ${t}`;
+  const m = t.length > 1 && modOf(t);
+  return m ? `${modName(m)} ${t[1]} (${t[0] === 'i' ? 'in' : 'out'})` : `Main ${t}`;
+};
 const KINDS = {
-  panel: { name: 'Panel', terms: ['L', 'N'] },
+  panel: { name: 'Tableau', terms: ['L', 'N'] },
   socket: { name: 'Socket', terms: ['L', 'N'] },
   switch: { name: 'Switch', terms: ['1', '2'] },
   vv: { name: 'Va-et-vient', terms: ['C', '1', '2'] },
   light: { name: 'Light', terms: ['L', 'N'] },
   box: { name: 'Boîte', terms: ['L', 'N', 'R1', 'R2', 'R3'] },
 };
-let devices = [], wires = [], nextId = 1, main = false, breaker = false;
+let devices = [], wires = [], nextId = 1, main = false;
 const white = mat(0xf1eee6, { roughness: 0.3 }), dark = mat(0x17191b), metal = mat(0xb9bcc0, { metalness: 0.8, roughness: 0.3 });
 const halo = paint(128, 128, (g) => {
   const r = g.createRadialGradient(64, 64, 4, 64, 64, 62);
@@ -299,27 +315,7 @@ function addDevice(kind, u, y, c) {
   const d = { id: nextId++, kind, u, y, c, on: false, group: new THREE.Group() };
   const g = d.group;
   if (kind === 'panel') {
-    plate(0.46, 0.5, 0.07, 0.03, white, g);
-    plate(0.38, 0.29, 0.01, 0.012, mat(0xd3d6d6), g, 0, -0.01, 0.04);
-    box(0.36, 0.035, 0.008, metal, g, 0, -0.01, 0.049);
-    label('TABLEAU', 0.2, 0.045, g, 0, 0.195, 0.042);
-    d.levers = []; d.flags = [];
-    ['MAIN', 'ROOM'].forEach((text, i) => {
-      const x = i ? 0.075 : -0.075;
-      plate(0.11, 0.22, 0.045, 0.01, mat(0xf7f7f3), g, x, -0.01, 0.066);
-      box(0.045, 0.085, 0.004, dark, g, x, -0.02, 0.093);
-      const pivot = new THREE.Group();
-      pivot.position.set(x, -0.02, 0.09);
-      box(0.026, 0.026, 0.05, dark, pivot, 0, 0, 0.025);
-      plate(0.046, 0.022, 0.018, 0.006, mat(i ? 0x1f5fbf : 0xc62f25), pivot, 0, 0, 0.055);
-      pivot.userData.target = pivot.rotation.x = 0.6;
-      pivot.traverse((o) => { o.userData.lever = i; });
-      g.add(pivot);
-      d.levers.push(pivot);
-      d.flags.push(box(0.03, 0.012, 0.004, mat(0x2e9e4f), g, x, 0.042, 0.093));
-      label(text, 0.1, 0.028, g, x, 0.075, 0.094);
-      for (const sy of [0.11, -0.13]) disc(0.011, 0.006, metal, g, x, sy, 0.091);
-    });
+    // built by buildPanel()
   } else if (kind === 'light') {
     disc(0.075, 0.03, white, g, 0, 0, -0.005);
     disc(0.032, 0.05, metal, g, 0, 0, 0.03);
@@ -361,6 +357,54 @@ function addDevice(kind, u, y, c) {
 }
 const panel = addDevice('panel', { x: X(612) + 0.13, z: Z(690), r: Math.PI / 2 }, 1.5);
 
+const texts = {};
+function tag(text, w, h, parent, x, y, z) {
+  const made = texts[text + w];
+  if (made) return add(new THREE.PlaneGeometry(w, h), made, parent, x, y, z);
+  label(text, w, h, parent, x, y, z);
+  texts[text + w] = parent.children.at(-1).material;
+}
+function buildPanel() {
+  const g = panel.group;
+  g.traverse((o) => o.geometry?.dispose());
+  g.clear();
+  panel.levers = []; panel.flags = [];
+  // one lever, its flag and its name; "lever" is 0 for the main, else the module number
+  const device = (lever, on, w, x, y, color, text) => {
+    const body = plate(w, 0.17, 0.045, 0.005, white, g, x, y, 0.066);
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y - 0.015, 0.09);
+    box(w * 0.4, 0.022, 0.04, dark, pivot, 0, 0, 0.02);
+    plate(w * 0.65, 0.018, 0.015, 0.003, mat(color), pivot, 0, 0, 0.044);
+    pivot.userData.target = pivot.rotation.x = on ? -0.6 : 0.6;
+    g.add(pivot);
+    const flag = box(w * 0.5, 0.01, 0.004, mat(on ? 0xd32f2f : 0x2e9e4f), g, x, y + 0.03, 0.093);
+    tag(text, Math.min(w, 0.1) * 0.95, 0.03, g, x, y + 0.058, 0.096);
+    for (const o of [body, pivot, flag]) o.traverse((p) => { p.userData.lever = lever; });
+    panel.levers.push(pivot);
+  };
+  plate(0.76, 0.76, 0.07, 0.03, white, g, 0.028, 0, 0);
+  tag('TABLEAU', 0.2, 0.04, g, 0.028, 0.35, 0.042);
+  for (let r = 0; r < ROWS; r++) box(0.72, 0.035, 0.008, metal, g, 0.028, rowY(r), 0.045);
+  plate(0.15, 0.3, 0.07, 0.015, white, g, MAIN_X, 0, 0);
+  device(0, main, 0.12, MAIN_X, 0, 0xc62f25, 'MAIN');
+  for (const m of mods) {
+    const id = m.type === 'id';
+    device(m.m, m.on, id ? 0.105 : 0.05, modX(m), rowY(m.row), id ? 0x222222 : 0x1f5fbf, id ? '30mA' : `${m.row + 1}.${m.slot - 1}`);
+  }
+  combs.forEach((fitted, r) => {
+    const inRow = mods.filter((m) => m.row === r);
+    if (!fitted || !inRow.length) return;
+    const xs = inRow.map(modX), a = Math.min(...xs) - 0.02, b = Math.max(...xs) + 0.02;
+    for (const [color, dy] of [[0xd32f2f, 0.108], [0x1e66d0, 0.092]]) {
+      box(b - a, 0.012, 0.012, mat(color), g, (a + b) / 2, rowY(r) + dy, 0.092);
+      // teeth down into each module
+      for (const x of xs) box(0.007, 0.03, 0.007, metal, g, x + (dy > 0.1 ? -0.01 : 0.01), rowY(r) + dy - 0.018, 0.092);
+    }
+  });
+  g.traverse((o) => { o.userData.device = panel; });
+}
+
 // ---------- wiring in grooves ----------
 function segment(group, a, b, size, material) {
   const m = box(size, size, a.distanceTo(b) + size, material, group);
@@ -373,8 +417,24 @@ function addWire(a, b, color) {
   const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, HEIGHT - 0.025, e.d.c.z)
     : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035 + o * Math.abs(Math.cos(e.d.u.r)), e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035 + o * Math.abs(Math.sin(e.d.u.r))));
   const p = foot(a), q = foot(b);
+  for (const [e, v] of [[a, p], [b, q]]) {
+    if (e.d !== panel) continue;
+    const m = e.t.length > 1 ? modOf(e.t) : null;
+    const across = (m ? modX(m) : MAIN_X) + (e.t.includes('N') ? 0.012 : -0.012);
+    const { x, z, r } = panel.u;
+    v.set(x + Math.cos(r) * across + Math.sin(r) * 0.1, panel.y + (m ? rowY(m.row) + (e.t[0] === 'i' ? 0.08 : -0.08) : -0.09),
+      z - Math.sin(r) * across + Math.cos(r) * 0.1);
+  }
+  if (a.d === panel && b.d === panel) { // stays inside the tableau
+    const h = (p.y + q.y) / 2 + (Math.abs(p.y - q.y) < 0.01 ? 0.04 * Math.sign(p.y - panel.y || 1) : 0);
+    const path = [p, new THREE.Vector3(p.x, h, p.z), new THREE.Vector3(q.x, h, q.z), q];
+    for (let i = 1; i < path.length; i++) segment(group, path[i - 1], path[i], 0.007, material);
+    scene.add(group);
+    wires.push({ a, b, group, color });
+    return;
+  }
   const n = a.d.c || b.d.c ? null : new THREE.Vector3(Math.sin(a.d.u.r), 0, Math.cos(a.d.u.r));
-  const sameWall = n && a.d.u.r === b.d.u.r && Math.abs(n.dot(q.clone().sub(p))) < 0.05;
+  const sameWall = n && a.d.u.r === b.d.u.r && Math.abs(n.x * (b.d.u.x - a.d.u.x) + n.z * (b.d.u.z - a.d.u.z)) < 0.05;
   const h = sameWall ? HEIGHT - 0.35 + o : HEIGHT - 0.025;
   const high = (v, k = 0) => new THREE.Vector3(v.x + k, h, v.z + k);
   const front = sameWall ? [p, high(p), high(q), q]
@@ -404,22 +464,47 @@ function showSpots() {
 
 // ---------- electricity: only "what is joined to what" ----------
 const key = (d, t) => `${d.id}.${t}`;
-function nets() {
+function nets(skip, closed) { // skip: a disjoncteur treated as off. closed: every switch shut
   const parent = {};
   const find = (k) => (parent[k] && parent[k] !== k ? (parent[k] = find(parent[k])) : k);
   const join = (p, q) => { parent[find(p)] = find(q); };
   for (const w of wires) join(key(w.a.d, w.a.t), key(w.b.d, w.b.t));
-  for (const d of devices) if (d.kind === 'switch' && d.on) join(key(d, '1'), key(d, '2'));
-  for (const d of devices) if (d.kind === 'vv') join(key(d, 'C'), key(d, d.on ? '2' : '1'));
+  for (const d of devices) if (d.kind === 'switch' && (d.on || closed)) join(key(d, '1'), key(d, '2'));
+  for (const d of devices) {
+    if (d.kind !== 'vv') continue;
+    join(key(d, 'C'), key(d, d.on ? '2' : '1'));
+    if (closed) join(key(d, 'C'), key(d, d.on ? '1' : '2'));
+  }
+  const at = (t) => key(panel, t);
+  for (const m of mods) if (m.on && m !== skip && !closed) for (const p of ['L', 'N']) join(at(`i${p}${m.m}`), at(`o${p}${m.m}`));
+  // the peigne: feeds every disjoncteur of its row from the différentiel's outputs
+  combs.forEach((fitted, r) => {
+    if (!fitted) return;
+    const inRow = mods.filter((m) => m.row === r);
+    for (const p of ['L', 'N']) {
+      const points = inRow.map((m) => at(`${m.type === 'id' ? 'o' : 'i'}${p}${m.m}`));
+      points.forEach((x) => join(points[0], x));
+    }
+  });
   return find;
 }
-const powered = () => main && breaker;
+// the net that carries the phase, if the main is on
+const liveNet = (find) => (main ? find(key(panel, 'L')) : null);
 function isLive(d, t) {
-  if (!powered()) return false;
-  const find = nets(), k = find(key(d, t)), L = find(key(panel, 'L'));
-  if (k === L) return true;
+  const find = nets(), live = liveNet(find), k = find(key(d, t));
+  if (k === live) return true;
   if (k === find(key(panel, 'N'))) return false;
-  return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === L));
+  // the phase comes back through a lamp whose other side is live
+  return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === live));
+}
+// what is wired after a disjoncteur, counting every switch as if it were closed
+function feeds(m) {
+  const find = nets(null, true), ends = [find(key(panel, `oL${m.m}`)), find(key(panel, `oN${m.m}`))];
+  const count = (kind, word) => {
+    const n = devices.filter((d) => d.kind === kind && ['L', 'N'].some((t) => ends.includes(find(key(d, t))))).length;
+    return n ? `${n} ${word}${n > 1 ? 's' : ''}` : null;
+  };
+  return [count('socket', 'socket'), count('light', 'light')].filter(Boolean).join(', ') || 'nothing yet';
 }
 
 const SAVE = 'worksim.electricity.v3', OLD_SAVE = 'worksim.electricity.v2'; // v2: the smaller house
@@ -430,7 +515,7 @@ function save() {
   const p = camera.position, r = camera.rotation;
   try {
     localStorage.setItem(SAVE, JSON.stringify({
-      main, breaker, view: [p.x, p.z, r.x, r.y],
+      main, tableau: { mods, combs, nextM }, view: [p.x, p.z, r.x, r.y],
       devices: devices.map((d) => [d.id, d.kind, d.u, d.y, d.c ?? null, d.on]),
       wires: wires.map((w) => [end(w.a), end(w.b), w.color]),
     }));
@@ -450,8 +535,14 @@ function load() {
       nextId = Math.max(nextId, id + 1);
     }
     const end = ([id, t]) => ({ d: devices.find((d) => d.id === id), t });
-    for (const [a, b, color] of data.wires) addWire(end(a), end(b), color);
-    ({ main, breaker } = data);
+    main = data.main;
+    if (data.tableau) ({ mods, combs, nextM } = data.tableau);
+    buildPanel(); // wires need to know where the modules are
+    // older saves had a ready-made tableau: its wires are left out
+    for (const [a, b, color] of data.wires) {
+      if (!data.tableau && [a, b].some(([id]) => id === panel.id)) continue;
+      addWire(end(a), end(b), color);
+    }
     const [x, z, rx, ry] = data.view;
     camera.position.set(x, 1.6, z);
     camera.rotation.set(rx, ry, 0);
@@ -462,20 +553,24 @@ document.addEventListener('visibilitychange', save);
 
 function update() {
   let find = nets();
-  const L = find(key(panel, 'L')), N = find(key(panel, 'N'));
-  if (powered() && L === N) {
-    breaker = false;
+  const shorted = () => { const f = nets(); return f(key(panel, 'L')) === f(key(panel, 'N')); };
+  if (main && shorted()) {
+    // the disjoncteur that cuts the fault off trips; if none does, the main does
+    const culprit = mods.find((m) => { const f = nets(m); return m.type === 'dj' && m.on && f(key(panel, 'L')) !== f(key(panel, 'N')); });
+    if (culprit) culprit.on = false; else main = false;
     sfx.short();
-    say('SPARK! Live met neutral. The breaker switched off.');
+    say(`SPARK! Live met neutral. ${culprit ? modName(culprit) : 'The main'} switched off.`);
     $('flash').style.transition = 'none'; $('flash').style.opacity = 0.9;
     setTimeout(() => { $('flash').style.transition = ''; $('flash').style.opacity = 0; }, 60);
     navigator.vibrate?.(200);
+    find = nets();
   }
+  const live = liveNet(find), N = find(key(panel, 'N'));
   let used = 0;
   for (const d of devices) {
     if (d.kind !== 'socket' && d.kind !== 'light') continue;
     const a = find(key(d, 'L')), b = find(key(d, 'N'));
-    d.works = powered() && ((a === L && b === N) || (a === N && b === L));
+    d.works = (a === live && b === N) || (a === N && b === live);
     d.led?.material.color.set(d.works ? 0x22ff55 : 0x444444);
     if (d.bulb) {
       d.halo.visible = d.works;
@@ -486,9 +581,10 @@ function update() {
     }
   }
   lights.slice(used).forEach((l) => { l.visible = false; });
-  [main, breaker].forEach((on, i) => {
+  [main, ...mods.map((m) => m.on)].forEach((on, i) => {
     panel.levers[i].userData.target = on ? -0.6 : 0.6;
-    panel.flags[i].material.color.set(on ? 0xd32f2f : 0x2e9e4f);
+    panel.group.children.filter((o) => o.geometry?.parameters?.height === 0.01 && o.userData.lever === (i ? mods[i - 1].m : 0))
+      .forEach((flag) => flag.material.color.set(on ? 0xd32f2f : 0x2e9e4f));
   });
   for (const d of devices) if (d.lever) d.lever.userData.target = d.on ? -0.25 : 0.25;
   showSpots();
@@ -583,22 +679,54 @@ function open(title) {
 const close = () => { $('sheet').hidden = true; };
 function shock() { sfx.shock(); say('Electric shock! Switch the power off before touching wires.'); navigator.vibrate?.([80, 40, 80]); }
 
+function toggle(lever) { // 0 is the main, else a module number
+  const m = mods.find((o) => o.m === lever);
+  if (m) m.on = !m.on; else main = !main;
+  sfx.breaker();
+  navigator.vibrate?.(30);
+  update();
+}
+const rowLive = (r) => mods.some((m) => m.row === r && modTerms(m).some((t) => isLive(panel, t)));
+function rebuild() { sfx.place(); buildPanel(); update(); panelSheet(); }
+function fit(type, r) {
+  if (rowLive(r) && combs[r]) return shock();
+  const taken = mods.filter((m) => m.row === r);
+  let slot = type === 'id' ? 0 : 2;
+  while (type === 'dj' && taken.some((m) => m.slot === slot)) slot++;
+  if (slot >= SLOTS) return;
+  mods.push({ m: nextM++, type, row: r, slot, on: false });
+  rebuild();
+}
 function panelSheet() {
-  open('Panel by the door');
-  button(row(), `Main breaker: ${main ? 'ON' : 'OFF'}`, () => { main = !main; sfx.breaker(); update(); panelSheet(); }, main);
-  button(row(), `Room breaker: ${breaker ? 'ON' : 'OFF'}`, () => { breaker = !breaker; sfx.breaker(); update(); panelSheet(); }, breaker);
+  open('Tableau: build it and switch it');
+  button(row(), `Main: ${main ? 'ON' : 'OFF'}`, () => { toggle(0); panelSheet(); }, main);
+  for (let r = 0; r < ROWS; r++) {
+    const inRow = mods.filter((m) => m.row === r).sort((a, b) => a.slot - b.slot);
+    row().textContent = `Row ${r + 1}`;
+    const list = row();
+    for (const m of inRow) button(list, `${modName(m)}: ${m.on ? 'ON' : 'OFF'}${m.type === 'dj' ? ` (${feeds(m)})` : ''}`, () => { toggle(m.m); panelSheet(); }, m.on);
+    const adds = row();
+    if (inRow.filter((m) => m.type === 'dj').length < SLOTS - 2) button(adds, '+ Disjoncteur', () => fit('dj', r));
+    if (!inRow.some((m) => m.type === 'id')) button(adds, '+ Différentiel', () => fit('id', r));
+    if (inRow.length) button(adds, combs[r] ? 'Take off peigne' : 'Fit peigne', () => {
+      if (rowLive(r)) return shock();
+      combs[r] = !combs[r];
+      rebuild();
+    }, combs[r]);
+  }
   button(row(), 'Close', close);
 }
-function wireSheet(d) {
-  const label = (e) => `${KINDS[e.d.kind].name}${e.d === panel ? '' : ' ' + e.d.id} ${e.t}`;
-  open(start ? `From ${label(start)}: now pick the other end on ${KINDS[d.kind].name}` : `${KINDS[d.kind].name}: choose a terminal`);
+function wireSheet(d, mod) {
+  const title = mod ? modName(mod) : d === panel ? 'Main' : KINDS[d.kind].name;
+  open(start ? `From ${termName(start.d, start.t)}: now pick the other end on ${title}` : `${title}: choose a terminal`);
   const colors = row();
-  for (const c of Object.keys(COLORS)) button(colors, c, () => { color = c; wireSheet(d); }, c === color);
-  for (const t of KINDS[d.kind].terms) {
+  for (const c of Object.keys(COLORS)) button(colors, c, () => { color = c; wireSheet(d, mod); }, c === color);
+  for (const t of termsOf(d, mod)) {
     const mine = wires.filter((w) => [w.a, w.b].some((e) => e.d === d && e.t === t));
     const r = row();
-    const to = mine.map((w) => label(w.a.d === d && w.a.t === t ? w.b : w.a)).join(', ');
-    button(r, `Terminal ${t}${to ? ' → ' + to : ''}`, () => {
+    const to = mine.map((w) => { const e = w.a.d === d && w.a.t === t ? w.b : w.a; return termName(e.d, e.t); }).join(', ');
+    const name = mod ? `${t[1]} ${t[0] === 'i' ? 'in (top)' : 'out (bottom)'}` : `Terminal ${t}`;
+    button(r, `${name}${to ? ' → ' + to : ''}`, () => {
       close();
       if (isLive(d, t)) return shock();
       if (!start) { start = { d, t }; return say('Now tap the device for the other end.'); }
@@ -610,20 +738,20 @@ function wireSheet(d) {
     if (mine.length && !start) {
       let sure = false;
       const off = button(r, 'Disconnect', () => {
-      if (!sure) { sure = true; off.textContent = 'Tap again'; return; }
-      close();
-      if (isLive(d, t)) return shock();
-      for (const w of mine) scene.remove(w.group);
-      wires = wires.filter((w) => !mine.includes(w)); update();
+        if (!sure) { sure = true; off.textContent = 'Tap again'; return; }
+        close();
+        if (isLive(d, t)) return shock();
+        for (const w of mine) scene.remove(w.group);
+        wires = wires.filter((w) => !mine.includes(w)); update();
       });
     }
   }
   button(row(), 'Cancel', () => { start = null; close(); });
 }
 
-function testSheet(d, picked = [], lit = null) {
+function testSheet(d, mod, picked = [], lit = null) {
   const two = tool === 'probes';
-  open(`${two ? '2-probe tester' : 'Tester screwdriver'} on ${KINDS[d.kind].name}`);
+  open(`${two ? '2-probe tester' : 'Tester screwdriver'} on ${mod ? modName(mod) : d === panel ? 'Main' : KINDS[d.kind].name}`);
   const lamp = row();
   lamp.style.justifyContent = 'center';
   const glow = lamp.appendChild(document.createElement('span'));
@@ -633,14 +761,13 @@ function testSheet(d, picked = [], lit = null) {
   result.textContent = lit === null ? (two && picked.length ? 'Now the second probe' : two ? 'Place the first probe' : 'Touch a point') : lit ? 'LIGHTS UP' : 'Stays dark';
   const points = row();
   points.style.justifyContent = 'center';
-  KINDS[d.kind].terms.forEach((t, i) => {
-    const text = d.kind === 'socket' ? ['Left hole', 'Right hole'][i] : t;
+  termsOf(d, mod).forEach((t, i) => {
+    const text = d.kind === 'socket' ? ['Left hole', 'Right hole'][i] : mod ? `${t[1]} ${t[0] === 'i' ? 'in' : 'out'}` : t;
     button(points, text, () => {
-      if (!two) return testSheet(d, [t], isLive(d, t));
-      if (picked.length !== 1 || picked[0] === t) return testSheet(d, [t]);
+      if (!two) return testSheet(d, mod, [t], isLive(d, t));
+      if (picked.length !== 1 || picked[0] === t) return testSheet(d, mod, [t]);
       const find = nets(), ends = [find(key(d, picked[0])), find(key(d, t))];
-      const L = find(key(panel, 'L')), N = find(key(panel, 'N'));
-      testSheet(d, [picked[0], t], powered() && ends.includes(L) && ends.includes(N));
+      testSheet(d, mod, [picked[0], t], ends.includes(find(key(panel, 'N'))) && ends.includes(liveNet(find)));
     }, picked.includes(t));
   });
   button(row(), 'Close', close);
@@ -660,7 +787,7 @@ function aim() {
   const top = HEIGHT - 0.12; // a boîte can sit right under the ceiling
   let y = THREE.MathUtils.clamp(at.y, 0.25, tool === 'box' ? top : HEIGHT - 0.5);
   if (tool === 'box' && y > top - 0.25) y = top;
-  const free = !devices.some((d) => d.u && Math.hypot(d.u.x - u.x, d.u.z - u.z, d.y - y) < (d === panel ? 0.35 : 0.16));
+  const free = !devices.some((d) => d.u && Math.hypot(d.u.x - u.x, d.u.z - u.z, d.y - y) < (d === panel ? 0.65 : 0.16));
   return { u, y, free };
 }
 function showGhost() {
@@ -685,12 +812,8 @@ function tap(x, y) {
   if (!hit || (!hit.object.userData.device && !walls.includes(hit.object) && hit.object !== ceiling)) return; // a door is in the way
   const d = hit.object.userData.device;
   const lever = hit.object.userData.lever;
-  if (lever !== undefined) {
-    if (lever) breaker = !breaker; else main = !main;
-    sfx.breaker();
-    navigator.vibrate?.(30);
-    return update();
-  }
+  const mod = mods.find((m) => m.m === lever);
+  if (lever !== undefined && tool === 'use') return toggle(lever);
   if (tool === 'light') {
     if (!d) say('Tap a yellow highlight to install it.');
     return;
@@ -704,10 +827,19 @@ function tap(x, y) {
     return update();
   }
   if (!d) return;
-  if (tool === 'wire') return wireSheet(d);
-  if (tool === 'driver' || tool === 'probes') return testSheet(d);
+  if (tool === 'wire') return wireSheet(d, mod);
+  if (tool === 'driver' || tool === 'probes') return testSheet(d, mod);
   if (tool === 'remove') {
-    if (d === panel) return say('The panel stays.');
+    if (mod) {
+      if (modTerms(mod).some((t) => isLive(panel, t))) return shock();
+      if (doomed !== mod) { doomed = mod; return say(`Tap again to remove ${modName(mod)}.`); }
+      const mine = new Set(modTerms(mod));
+      wires = wires.filter((w) => { const gone = [w.a, w.b].some((e) => e.d === panel && mine.has(e.t)); if (gone) scene.remove(w.group); return !gone; });
+      mods = mods.filter((m) => m !== mod);
+      buildPanel();
+      return update();
+    }
+    if (d === panel) return say('The tableau stays.');
     if (KINDS[d.kind].terms.some((t) => isLive(d, t))) return shock();
     if (doomed !== d) { doomed = d; return say(`Tap again to remove this ${KINDS[d.kind].name}.`); }
     wires = wires.filter((w) => { const gone = w.a.d === d || w.b.d === d; if (gone) scene.remove(w.group); return !gone; });
@@ -799,5 +931,6 @@ camera.rotation.set(0, 0, 0);
 const furniture = [];
 import('./src/furniture.js').then((m) => m.furnish(scene, furniture)).catch(() => say('The furniture could not be loaded.'));
 drawTools();
+buildPanel();
 load();
 update();
