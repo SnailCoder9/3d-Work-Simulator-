@@ -1,5 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave } from './src/layout.js';
+import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS, WALL_SPOTS } from './src/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
@@ -361,20 +361,41 @@ function segment(group, a, b, size, material) {
 }
 function addWire(a, b, color) {
   const group = new THREE.Group(), material = mat(color, { emissive: color, emissiveIntensity: 0.25 });
-  const lane = (wires.length % 5) * 0.015, top = HEIGHT - 0.35 + lane;
-  const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, HEIGHT - 0.025, e.d.c.z) : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035, e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035));
+  const o = (Object.values(COLORS).indexOf(color) - 1) * 0.028; // gap between colours
+  const foot = (e) => (e.d.c ? new THREE.Vector3(e.d.c.x, HEIGHT - 0.025, e.d.c.z)
+    : new THREE.Vector3(e.d.u.x - Math.sin(e.d.u.r) * 0.035 + o * Math.abs(Math.cos(e.d.u.r)), e.d.y, e.d.u.z - Math.cos(e.d.u.r) * 0.035 + o * Math.abs(Math.sin(e.d.u.r))));
   const p = foot(a), q = foot(b);
   const n = a.d.c || b.d.c ? null : new THREE.Vector3(Math.sin(a.d.u.r), 0, Math.cos(a.d.u.r));
   const sameWall = n && a.d.u.r === b.d.u.r && Math.abs(n.dot(q.clone().sub(p))) < 0.05;
-  const h = sameWall ? top : HEIGHT - 0.025 - lane / 3;
-  const high = (v) => new THREE.Vector3(v.x, h, v.z);
-  const route = () => [p, high(p), new THREE.Vector3(q.x + (sameWall ? 0 : lane), h, p.z), high(q), q];
-  const front = route();
-  for (let i = 1; i < front.length; i++) {
-    segment(group, front[i - 1], front[i], 0.012, material);
-  }
+  const h = sameWall ? HEIGHT - 0.35 + o : HEIGHT - 0.025;
+  const high = (v, k = 0) => new THREE.Vector3(v.x + k, h, v.z + k);
+  const front = sameWall ? [p, high(p), high(q), q]
+    : [p, high(p), high(p, o), new THREE.Vector3(q.x + o, h, p.z + o), high(q, o), high(q), q];
+  for (let i = 1; i < front.length; i++) segment(group, front[i - 1], front[i], 0.012, material);
   scene.add(group);
   wires.push({ a, b, group, color });
+}
+
+// ---------- highlighted places to install things ----------
+const SPOT_HEIGHT = { socket: 0.4, switch: 1.25, vv: 1.25, box: 2.45, light: HEIGHT };
+const spotMaterial = new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.4, depthWrite: false });
+const spots = new THREE.Group();
+scene.add(spots);
+function showSpots() {
+  spots.clear();
+  const y = SPOT_HEIGHT[tool];
+  if (!y) return;
+  const light = tool === 'light';
+  const geometry = light ? new THREE.CylinderGeometry(0.2, 0.2, 0.02, 32) : new THREE.BoxGeometry(0.18, 0.18, 0.02);
+  for (const s of light ? CEILING_SPOTS : WALL_SPOTS) {
+    if (devices.some((d) => (light ? d.c && Math.hypot(d.c.x - s.x, d.c.z - s.z) < 0.25
+      : d.u && Math.hypot(d.u.x - s.x, d.u.z - s.z) < 0.25 && Math.abs(d.y - y) < 0.3))) continue;
+    const m = new THREE.Mesh(geometry, spotMaterial);
+    m.position.set(s.x, light ? HEIGHT - 0.02 : y, s.z);
+    if (!light) m.rotation.y = s.r;
+    m.userData.spot = s;
+    spots.add(m);
+  }
 }
 
 // ---------- electricity: only "what is joined to what" ----------
@@ -466,6 +487,7 @@ function update() {
     panel.flags[i].material.color.set(on ? 0xd32f2f : 0x2e9e4f);
   });
   for (const d of devices) if (d.lever) d.lever.userData.target = d.on ? -0.25 : 0.25;
+  showSpots();
   save();
 }
 
@@ -493,20 +515,60 @@ function button(parent, text, onClick, on) {
   parent.append(b);
   return b;
 }
+function pick(k) { tool = k; start = null; doomed = null; close(); drawTools(); showSpots(); }
+function toolButton(parent, k, text, onClick, on) {
+  const b = button(parent, text, onClick, on);
+  b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`);
+  return b;
+}
+const ADD = ['socket', 'switch', 'vv', 'light', 'box'], CHECK = ['driver', 'probes', 'remove'];
+function menu(title, kinds) {
+  open(title);
+  for (const k of kinds) toolButton(row(), k, TOOLS[k].replace('+ ', ''), () => pick(k), k === tool);
+  if (kinds === CHECK) {
+    if (stored(BACKUP)) button(row(), 'Restore the erased house', restoreSheet);
+    button(row(), 'Reset the house…', resetSheet);
+  }
+  button(row(), 'Close', close);
+}
+const BACKUP = 'worksim.electricity.backup';
+const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+// make the saved house "house", keeping the present one as the backup if anything was built
+function swapHouse(house) {
+  save();
+  try {
+    const now = stored(SAVE);
+    if (now && JSON.parse(now).devices.length > 1) localStorage.setItem(BACKUP, now);
+    if (house) localStorage.setItem(SAVE, house); else localStorage.removeItem(SAVE);
+    localStorage.removeItem(OLD_SAVE);
+  } catch { return say('Could not make a backup, so nothing was changed.'); }
+  resetting = true; // stop the page from saving over it while reloading
+  location.reload();
+}
+function resetSheet() {
+  open('Erase the whole house?');
+  button(row(), 'No, keep my house', close, true);
+  const hold = button(row(), 'Hold for 3 seconds to erase', () => {});
+  hold.style.touchAction = 'none';
+  let timer;
+  const stop = () => { clearTimeout(timer); hold.textContent = 'Hold for 3 seconds to erase'; };
+  hold.onpointerdown = () => { hold.textContent = 'Keep holding…'; timer = setTimeout(() => { if (hold.isConnected && !$('sheet').hidden) swapHouse(null); }, 3000); };
+  hold.onpointerup = hold.onpointerleave = hold.onpointercancel = stop;
+  hold.oncontextmenu = (e) => e.preventDefault();
+}
+function restoreSheet() {
+  open('Bring back the erased house? The present one becomes the backup.');
+  button(row(), 'Restore', () => swapHouse(stored(BACKUP)));
+  button(row(), 'Cancel', close);
+}
 function drawTools() {
   $('tools').replaceChildren();
-  for (const [k, text] of Object.entries(TOOLS)) {
-    const b = button($('tools'), text, () => { tool = k; start = null; doomed = null; $('sheet').hidden = true; drawTools(); }, k === tool);
-    b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`);
-  }
-  let sure = false;
-  const reset = button($('tools'), 'Reset', () => {
-    if (!sure) { sure = true; reset.textContent = 'Erase all?'; return; }
-    resetting = true;
-    localStorage.removeItem(SAVE);
-    localStorage.removeItem(OLD_SAVE);
-    location.reload();
-  });
+  const adding = ADD.includes(tool), checking = CHECK.includes(tool);
+  toolButton($('tools'), 'use', 'Use', () => pick('use'), tool === 'use');
+  toolButton($('tools'), 'wire', 'Wire', () => pick('wire'), tool === 'wire');
+  toolButton($('tools'), adding ? tool : 'socket', adding ? TOOLS[tool] : '+ Add', () => menu('Add to the house', ADD), adding);
+  const name = { driver: 'Screwdriver', probes: '2 probes', remove: 'Remove' }[tool];
+  toolButton($('tools'), checking ? tool : 'driver', name ?? 'Tools', () => menu('Tools', CHECK), checking);
 }
 const row = () => $('sheet').appendChild(document.createElement('div'));
 function open(title) {
@@ -583,7 +645,14 @@ function testSheet(d, picked = [], lit = null) {
 const ray = new THREE.Raycaster();
 function tap(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera);
-  const hit = ray.intersectObjects([...walls, ceiling, ...doorParts, ...devices.map((d) => d.group)])[0];
+  const hit = ray.intersectObjects([...spots.children, ...walls, ceiling, ...doorParts, ...devices.map((d) => d.group)])[0];
+  const spot = hit?.object.userData.spot;
+  if (spot) {
+    sfx.place();
+    if (tool === 'light') addDevice(tool, 0, HEIGHT, { x: spot.x, z: spot.z });
+    else addDevice(tool, { x: spot.x, z: spot.z, r: spot.r }, SPOT_HEIGHT[tool]);
+    return update();
+  }
   if (!hit || (!hit.object.userData.device && !walls.includes(hit.object) && hit.object !== ceiling)) return; // a door is in the way
   const d = hit.object.userData.device;
   const lever = hit.object.userData.lever;
@@ -594,13 +663,8 @@ function tap(x, y) {
     return update();
   }
   if (KINDS[tool]) {
-    if (d) return;
-    if (hit.object === ceiling) { sfx.place(); addDevice(tool, 0, HEIGHT, { x: hit.point.x, z: hit.point.z }); return update(); }
-    const n = hit.face.normal, at = hit.point;
-    if (Math.abs(n.y) > 0.5) return;
-    sfx.place();
-    addDevice(tool, { x: at.x + n.x * 0.06, z: at.z + n.z * 0.06, r: Math.atan2(n.x, n.z) }, THREE.MathUtils.clamp(at.y, 0.25, HEIGHT - 0.5));
-    return update();
+    if (!d) say('Tap a yellow highlight to install it.');
+    return;
   }
   if (!d) return;
   if (tool === 'wire') return wireSheet(d);
@@ -671,6 +735,7 @@ renderer.setAnimationLoop(() => {
     d.halo.visible = d.works && !SOLID.some(([x1, z1, x2, z2]) => side2(p.x, p.z, x, z, x1, z1) !== side2(p.x, p.z, x, z, x2, z2) && side2(x1, z1, x2, z2, p.x, p.z) !== side2(x1, z1, x2, z2, x, z));
   }
   for (const m of [...panel.levers, ...devices.flatMap((d) => d.lever || [])]) m.rotation.x += (m.userData.target - m.rotation.x) * Math.min(1, step * 9);
+  spotMaterial.opacity = 0.35 + 0.15 * Math.sin(clock.elapsedTime * 4);
   marker.visible = !!start;
   if (start) {
     marker.position.copy(start.d.group.position);
