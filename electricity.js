@@ -388,6 +388,15 @@ function buildPanel() {
   for (let r = 0; r < ROWS; r++) box(0.72, 0.035, 0.008, metal, g, 0.028, rowY(r), 0.045);
   plate(0.15, 0.3, 0.07, 0.015, white, g, MAIN_X, 0, 0);
   device(0, main, 0.12, MAIN_X, 0, 0xc62f25, 'MAIN');
+  // the supply from the street: down from above into the meter, then on to the main
+  const METER_X = MAIN_X - 0.23, top = HEIGHT - panel.y;
+  plate(0.2, 0.3, 0.08, 0.02, white, g, METER_X, 0, 0.005);
+  plate(0.13, 0.06, 0.005, 0.006, dark, g, METER_X, 0.03, 0.05);
+  tag('SONELGAZ', 0.17, 0.035, g, METER_X, 0.11, 0.052);
+  tag('kWh', 0.06, 0.03, g, METER_X, -0.05, 0.052);
+  box(0.035, top - 0.14, 0.035, dark, g, METER_X, (top + 0.14) / 2, 0.01);
+  for (const x of [METER_X + 0.06, MAIN_X]) box(0.025, 0.08, 0.025, dark, g, x, -0.18, 0.01);
+  box(MAIN_X - METER_X - 0.035, 0.025, 0.025, dark, g, (MAIN_X + METER_X + 0.06) / 2, -0.22, 0.01);
   for (const m of mods) {
     const id = m.type === 'id';
     device(m.m, m.on, id ? 0.105 : 0.05, modX(m), rowY(m.row), id ? 0x222222 : 0x1f5fbf, id ? '30mA' : `${m.row + 1}.${m.slot - 1}`);
@@ -787,7 +796,7 @@ function aim() {
   const top = HEIGHT - 0.12; // a boîte can sit right under the ceiling
   let y = THREE.MathUtils.clamp(at.y, 0.25, tool === 'box' ? top : HEIGHT - 0.5);
   if (tool === 'box' && y > top - 0.25) y = top;
-  const free = !devices.some((d) => d.u && Math.hypot(d.u.x - u.x, d.u.z - u.z, d.y - y) < (d === panel ? 0.65 : 0.16));
+  const free = !devices.some((d) => d.u && Math.hypot(d.u.x - u.x, d.u.z - u.z, d.y - y) < (d === panel ? 0.85 : 0.16));
   return { u, y, free };
 }
 function showGhost() {
