@@ -752,7 +752,7 @@ renderer.setAnimationLoop(() => {
   const a = camera.rotation.y, p = camera.position;
   p.x += (side * Math.cos(a) + back * Math.sin(a)) * step;
   p.z += (back * Math.cos(a) - side * Math.sin(a)) * step;
-  for (const [x1, z1, x2, z2] of BLOCKS) {
+  for (const [x1, z1, x2, z2] of [...BLOCKS, ...furniture]) {
     const cx = THREE.MathUtils.clamp(p.x, x1, x2), cz = THREE.MathUtils.clamp(p.z, z1, z2), gap = Math.hypot(p.x - cx, p.z - cz);
     if (gap > 0 && gap < BODY) { p.x = cx + (p.x - cx) * BODY / gap; p.z = cz + (p.z - cz) * BODY / gap; }
   }
@@ -776,6 +776,8 @@ renderer.setAnimationLoop(() => {
 });
 camera.position.set(X(718), 1.6, Z(700));
 camera.rotation.set(0, 0, 0);
+const furniture = [];
+import('./src/furniture.js').then((m) => m.furnish(scene, furniture)).catch(() => say('The furniture could not be loaded.'));
 drawTools();
 load();
 update();
