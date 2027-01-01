@@ -1,4 +1,4 @@
-// The hook: a short looping picture of a lamp being wired up. Shown on the first visit, and again from "?".
+// The hook: a short looping picture of a lamp being wired up. Shown on the first visit, and again from the guide.
 const SEEN = 'worksim.intro', LOOP = 10; // seconds
 
 // [path, colour, from %, to %] in the order a newcomer should wire them
@@ -41,7 +41,7 @@ const svg = `<svg viewBox="0 0 320 290" role="img" aria-label="A switch and a bu
 const card = document.createElement('div');
 card.id = 'intro';
 card.hidden = true;
-const show = () => {
+export const show = () => {
   card.innerHTML = `<style>${css}
 #intro{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:#000a}
 #intro[hidden]{display:none}
@@ -63,10 +63,6 @@ const show = () => {
   card.hidden = false;
 };
 document.body.append(card);
-
-const help = Object.assign(document.createElement('button'), { textContent: '?', ariaLabel: 'Show how to light a bulb', onclick: show });
-help.style.cssText = 'pointer-events:auto;flex:none;min-width:2.6rem;min-height:2.6rem;border-radius:99px';
-document.getElementById('top').append(help);
 
 let seen = false;
 try { seen = !!localStorage.getItem(SEEN); } catch { /* show it */ }

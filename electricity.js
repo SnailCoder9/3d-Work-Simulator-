@@ -1,6 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 import { merge } from './src/merge.js';
 import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS } from './src/layout.js';
+import { startMission, checkMission } from './src/mission.js';
 
 const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
@@ -621,6 +622,7 @@ function update() {
   for (const d of devices) if (d.lever) d.lever.userData.target = d.on ? -0.25 : 0.25;
   showSpots();
   save();
+  checkMission({ mods, devices, find: nets(), key, panel });
 }
 
 // ---------- tools and close-up sheet ----------
@@ -970,4 +972,5 @@ import('./src/furniture.js').then((m) => m.furnish(scene, furniture)).catch(() =
 drawTools();
 buildPanel();
 load();
+startMission(slot, { open, row, button, close, ding: () => sfx.connect() });
 update();
