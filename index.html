@@ -11,18 +11,70 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:ce
 background:radial-gradient(#0000 40%,#0007),#bbb0a0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48'%3E%3Cpath fill='%23c25f38' d='M0 0h45v21H0zM48 0h45v21H48zM0 24h21v21H0zM24 24h45v21H24zM72 24h24v21H72z'/%3E%3Cpath fill='%23fff' opacity='.2' d='M0 0h45v2H0zM48 0h45v2H48zM0 24h21v2H0zM24 24h45v2H24zM72 24h24v2H72z'/%3E%3Cpath opacity='.25' d='M0 19h45v2H0zM48 19h45v2H48zM0 43h21v2H0zM24 43h45v2H24zM72 43h24v2H72z'/%3E%3C/svg%3E")}
 h1{margin:0;padding:.6rem 1.75rem;color:#fff;background:linear-gradient(#3a3e45,#202329);border-radius:99px;font-size:1.8rem;box-shadow:0 8px 24px #0007}
 nav{display:grid;gap:.85rem;width:100%;max-width:22rem}
-a,span{display:flex;align-items:center;gap:1rem;padding:1rem 1.1rem;background:linear-gradient(#fffdf8,#ece5d8);border-radius:14px;color:inherit;text-decoration:none;box-shadow:0 8px 22px #0006}
-a:active{transform:translateY(2px);box-shadow:0 3px 10px #0006}
+button,span{display:flex;align-items:center;gap:1rem;padding:1rem 1.1rem;background:linear-gradient(#fffdf8,#ece5d8);border-radius:14px;color:#1d1a17;box-shadow:0 8px 22px #0006}
+button{border:0;font:inherit;text-align:left}
+button:active{transform:translateY(2px);box-shadow:0 3px 10px #0006}
 svg{width:2.8rem;height:2.8rem;flex:none;padding:.55rem;border-radius:12px;background:#1f6f5c;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 strong{display:block;font-size:1.2rem}
-a:focus-visible{outline:4px solid #f2b705}
+button:focus-visible{outline:4px solid #f2b705}
 span{opacity:.85}
 span svg{background:#8a8580}
 </style>
 <h1>Work Simulator</h1>
-<nav>
-  <a href="electricity.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><div><strong>Electricity</strong>Wire an Algerian house</div></a>
-  <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg><div><strong>Plumbing</strong>Not built yet</div></span>
-</nav>
+<nav id="menu"></nav>
+<script>
+// main menu: the saved games live in this phone's storage, under the same names the game uses
+const GAME = 'worksim.game', GAMES = 'worksim.games';
+const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const suffix = (n) => (n === 1 ? '' : `.${n}`);
+const saveOf = (n) => get('worksim.electricity.v3' + suffix(n)) || (n === 1 && get('worksim.electricity.v2'));
+const count = () => Math.max(Number(get(GAMES)) || 1, Number(get(GAME)) || 1);
+const saved = () => Array.from({ length: count() }, (_, i) => i + 1).filter(saveOf);
+const ICON = { play: 'M7 4l13 8-13 8z', plus: 'M12 5v14M5 12h14', list: 'M4 7h16M4 12h16M4 17h16', back: 'M15 5l-7 7 7 7',
+  bin: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', drop: 'M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z' };
+const nav = document.getElementById('menu');
+function item(icon, title, text, onClick) {
+  const el = document.createElement(onClick ? 'button' : 'span');
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg><div><strong>${title}</strong>${text}</div>`;
+  if (onClick) el.onclick = onClick;
+  nav.append(el);
+  return el;
+}
+function play(n) {
+  try {
+    localStorage.setItem(GAMES, Math.max(count(), n));
+    localStorage.setItem(GAME, n);
+  } catch { if (n !== 1) return alert('This phone is not letting the game save.'); }
+  location.href = 'electricity.html';
+}
+function main() {
+  nav.replaceChildren();
+  const list = saved(), last = Number(get(GAME)) || 1;
+  const current = list.includes(last) ? last : list[0];
+  if (current) item('play', 'Continue', `Electricity, game ${current}`, () => play(current));
+  item('plus', 'New game', 'Start with an empty house', () => play(list.length ? count() + 1 : 1));
+  if (list.length) item('list', 'Saved games', `${list.length} saved`, games);
+  item('drop', 'Plumbing', 'Not built yet');
+}
+function games() {
+  nav.replaceChildren();
+  item('back', 'Back', 'Main menu', main);
+  for (const n of saved()) {
+    item('play', `Game ${n}`, 'Play', () => play(n));
+    let sure = false;
+    const remove = item('bin', 'Delete', `Game ${n}`, () => {
+      if (!sure) { sure = true; remove.querySelector('strong').textContent = 'Tap again to delete'; return; }
+      try {
+        localStorage.setItem(GAMES, count()); // numbers are not given out twice
+        for (const k of ['worksim.electricity.v3', 'worksim.electricity.backup']) localStorage.removeItem(k + suffix(n));
+        if (n === 1) localStorage.removeItem('worksim.electricity.v2');
+      } catch { /* nothing was removed */ }
+      games();
+    });
+  }
+}
+main();
+addEventListener('pageshow', main); // coming back with the phone's back button
+</script>
 <script type="module" src="update.js"></script>
 </html>

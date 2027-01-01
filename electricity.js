@@ -533,7 +533,12 @@ function feeds(m) {
   return [count('socket', 'socket'), count('light', 'light')].filter(Boolean).join(', ') || 'nothing yet';
 }
 
-const SAVE = 'worksim.electricity.v3', OLD_SAVE = 'worksim.electricity.v2'; // v2: the smaller house
+// several games: game 1 keeps the original key, so a house saved before this stays where it was
+const GAME = 'worksim.game', GAMES = 'worksim.games';
+const number = (k) => { try { return Number(localStorage.getItem(k)) || 1; } catch { return 1; } };
+const game = number(GAME), games = Math.max(number(GAMES), game);
+const slot = game === 1 ? '' : `.${game}`;
+const SAVE = 'worksim.electricity.v3' + slot, OLD_SAVE = 'worksim.electricity.v2'; // v2: the smaller house
 let resetting = false;
 function save() {
   if (resetting) return;
@@ -550,11 +555,12 @@ function save() {
 function load() {
   try {
     let data = JSON.parse(localStorage.getItem(SAVE));
-    if (!data) {
+    if (!data && game === 1) {
       const old = JSON.parse(localStorage.getItem(OLD_SAVE));
       if (!old) return;
       data = moveSave(old);
     }
+    if (!data) return; // a new game
     for (const [id, kind, u, y, c, on] of data.devices) {
       const d = kind === 'panel' ? panel : addDevice(kind, u, y, c);
       d.id = id; d.on = on;
@@ -657,7 +663,7 @@ function menu(title, kinds) {
   }
   button(row(), 'Close', close);
 }
-const BACKUP = 'worksim.electricity.backup';
+const BACKUP = 'worksim.electricity.backup' + slot;
 const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 // make the saved house "house", keeping the present one as the backup if anything was built
 function swapHouse(house) {
@@ -666,7 +672,7 @@ function swapHouse(house) {
     const now = stored(SAVE);
     if (now && JSON.parse(now).devices.length > 1) localStorage.setItem(BACKUP, now);
     if (house) localStorage.setItem(SAVE, house); else localStorage.removeItem(SAVE);
-    localStorage.removeItem(OLD_SAVE);
+    if (game === 1) localStorage.removeItem(OLD_SAVE);
   } catch { return say('Could not make a backup, so nothing was changed.'); }
   resetting = true; // stop the page from saving over it while reloading
   location.reload();
