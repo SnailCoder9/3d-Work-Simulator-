@@ -43,6 +43,7 @@ const sfx = {
 };
 resize();
 scene.add(new THREE.HemisphereLight(0xe6edff, 0x61503f, 1.25));
+let evening = false;
 // two soft lights from different sides, so that walls meeting at a corner differ in shade
 for (const [color, strength, x, y, z] of [[0xfff0dd, 0.75, 1, 1.6, -0.6], [0xcfdcff, 0.22, -0.7, 1, 1]]) {
   const light = new THREE.DirectionalLight(color, strength);
@@ -365,9 +366,12 @@ function addDevice(kind, u, y, c) {
       add(new THREE.TorusGeometry(0.047, 0.006, 10, 32), white, g, 0, 0, 0.017);
       disc(0.043, 0.004, mat(0xc9c6bd), g, 0, 0, 0.016);
       for (const x of [-0.02, 0.02]) disc(0.008, 0.006, dark, g, x, 0, 0.018);
+      for (const y of [-0.037, 0.037]) box(0.012, 0.012, 0.007, metal, g, 0, y, 0.019); // earth clips
       d.led = disc(0.006, 0.006, mat(0x555555), g, 0.052, 0.052, 0.018);
     }
   }
+  if (!c && kind !== 'panel') add(new THREE.PlaneGeometry(0.26, 0.26), blot, g, 0, -0.012, -0.009).raycast = () => {};
+  if (kind === 'box') ['L', 'N', 'R1', 'R2', 'R3'].forEach((t, i) => label(t, 0.045, 0.022, g, i === 4 ? 0 : i % 2 ? 0.05 : -0.05, i === 4 ? -0.032 : i < 2 ? 0.082 : -0.082, 0.04));
   g.traverse((o) => { o.userData.device = d; });
   if (c) { g.position.set(c.x, HEIGHT - 0.06, c.z); g.rotation.x = Math.PI / 2; } else { g.position.set(u.x, y, u.z); g.rotation.y = u.r; }
   scene.add(g);
@@ -383,6 +387,38 @@ function tag(text, w, h, parent, x, y, z) {
   label(text, w, h, parent, x, y, z);
   texts[text + w] = parent.children.at(-1).material;
 }
+const faces = {};
+function face(id, isMain) {
+  return (faces[`${id}${isMain}`] ||= new THREE.MeshLambertMaterial({ map: paint(id || isMain ? 272 : 128, 436, (g) => {
+    const { width: w, height: h } = g.canvas, cols = [w * 0.25, w * 0.75];
+    g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#b9b6ae'; g.lineWidth = 5; g.strokeRect(2, 2, w - 4, h - 4);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    cols.forEach((x, i) => {
+      for (const y of [26, h - 26]) {
+        g.fillStyle = '#9a9da1'; g.beginPath(); g.arc(x, y, 19, 0, 7); g.fill();
+        g.fillStyle = '#45484c'; g.fillRect(x - 13, y - 3, 26, 6); g.fillRect(x - 3, y - 13, 6, 26);
+      }
+      g.fillStyle = i ? '#1e66d0' : '#c62828'; g.font = 'bold 30px sans-serif';
+      for (const y of [62, h - 62]) g.fillText(i ? 'N' : 'L', x, y);
+    });
+    g.fillStyle = '#222'; g.font = 'bold 30px sans-serif';
+    g.fillText(isMain ? '2P 230V~' : id ? '40A  30mA' : 'C16', w / 2, h - 112);
+    g.font = '20px sans-serif';
+    g.fillText(isMain ? 'SECTIONNEUR' : id ? 'DIFFÉRENTIEL' : '230V~', w / 2, h - 140);
+  }) }));
+}
+const sky = scene.children.filter((o) => o.isHemisphereLight || o.isDirectionalLight).map((l) => [l, l.intensity]);
+const dusk = Object.assign(document.createElement('button'), { textContent: '🌙', ariaLabel: 'Day or evening' });
+dusk.style.cssText = 'pointer-events:auto;flex:none;min-width:2.6rem;min-height:2.6rem;border-radius:99px';
+dusk.onclick = () => {
+  evening = !evening;
+  dusk.textContent = evening ? '☀️' : '🌙';
+  for (const [light, full] of sky) light.intensity = full * (evening ? 0.16 : 1);
+  ceiling.material.color.setScalar(evening ? 0.22 : 1);
+  update();
+};
+$('top').append(dusk);
 function buildPanel() {
   const g = panel.group;
   g.traverse((o) => o.geometry?.dispose());
@@ -391,6 +427,7 @@ function buildPanel() {
   // one lever, its flag and its name; "lever" is 0 for the main, else the module number
   const device = (lever, on, w, x, y, color, text) => {
     const body = plate(w, 0.17, 0.045, 0.005, white, g, x, y, 0.066);
+    add(new THREE.PlaneGeometry(w * 0.94, 0.166), face(lever && w > 0.1, !lever), g, x, y, 0.0892).userData.lever = lever;
     const pivot = new THREE.Group();
     pivot.position.set(x, y - 0.015, 0.09);
     box(w * 0.4, 0.022, 0.04, dark, pivot, 0, 0, 0.02);
@@ -632,7 +669,7 @@ function update() {
       d.bulb.material.color.set(d.works ? 0xfff2b0 : 0xdddddd);
       d.bulb.material.opacity = d.works ? 1 : 0.75;
       d.bulb.material.emissive.set(d.works ? 0xffc040 : 0x000000);
-      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, HEIGHT - 0.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used].visible = true; lights[used++].intensity = 10; }
+      if (d.works && used < lights.length) { if (d.c) lights[used].position.set(d.c.x, HEIGHT - 0.4, d.c.z); else lights[used].position.set(d.u.x + Math.sin(d.u.r) * 0.3, d.y, d.u.z + Math.cos(d.u.r) * 0.3); lights[used].visible = true; lights[used++].intensity = evening ? 13 : 10; }
     }
   }
   lights.slice(used).forEach((l) => { l.visible = false; });
