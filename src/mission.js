@@ -74,7 +74,7 @@ const GUIDE = [
   ['Live and neutral', 'Live (L) brings the power, neutral (N) takes it back. A lamp needs both.'],
   ['Switch', 'It cuts the live only. Neutral goes straight to the lamp.'],
   ['Disjoncteur', 'Protects one circuit: it trips if live touches neutral.'],
-  ['Différentiel', 'In a real house it protects people from leaks to earth. Here it only switches for now.'],
+  ['Différentiel', 'It protects people: it trips if current leaks to earth or returns by another neutral.'],
   ['Safety', 'Switch off before touching wires. Then prove it is dead with the 2-probe tester, not just the screwdriver.'],
 ];
 function guide() {

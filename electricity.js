@@ -1,7 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 import { merge } from './src/merge.js';
 import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS } from './src/layout.js';
-import { sense } from './src/sense.js';
+import { sense, leaks } from './src/sense.js';
 import { startMission, checkMission } from './src/mission.js';
 
 const $ = (id) => document.getElementById(id);
@@ -291,15 +291,15 @@ const modName = (m) => (m.type === 'id' ? `Différentiel ${m.row + 1}` : `Disjon
 // iL/iN are the top (input) terminals, oL/oN the bottom (output) ones
 const modTerms = (m) => ['iL', 'iN', 'oL', 'oN'].map((t) => t + m.m);
 const modOf = (t) => mods.find((m) => m.m === Number(t.slice(2)));
-const termsOf = (d, mod) => (d.kind !== 'panel' ? KINDS[d.kind].terms : mod ? modTerms(mod) : ['L', 'N']);
+const termsOf = (d, mod) => (d.kind !== 'panel' ? KINDS[d.kind].terms : mod ? modTerms(mod) : ['L', 'N', 'E']);
 const termName = (d, t) => {
   if (d.kind !== 'panel') return `${KINDS[d.kind].name} ${d.id} ${t}`;
   const m = t.length > 1 && modOf(t);
   return m ? `${modName(m)} ${t[1]} (${t[0] === 'i' ? 'in' : 'out'})` : `Main ${t}`;
 };
 const KINDS = {
-  panel: { name: 'Tableau', terms: ['L', 'N'] },
-  socket: { name: 'Socket', terms: ['L', 'N'] },
+  panel: { name: 'Tableau', terms: ['L', 'N', 'E'] },
+  socket: { name: 'Socket', terms: ['L', 'N', 'E'] },
   switch: { name: 'Switch', terms: ['1', '2'] },
   vv: { name: 'Va-et-vient', terms: ['C', '1', '2'] },
   light: { name: 'Light', terms: ['L', 'N'] },
@@ -448,7 +448,7 @@ function addWire(a, b, color) {
   for (const [e, v] of [[a, p], [b, q]]) {
     if (e.d !== panel) continue;
     const m = e.t.length > 1 ? modOf(e.t) : null;
-    const across = (m ? modX(m) : MAIN_X) + (e.t.includes('N') ? 0.012 : -0.012);
+    const across = (m ? modX(m) : MAIN_X) + (e.t === 'E' ? 0 : e.t.includes('N') ? 0.012 : -0.012);
     const { x, z, r } = panel.u;
     v.set(x + Math.cos(r) * across + Math.sin(r) * 0.1, panel.y + (m ? rowY(m.row) + (e.t[0] === 'i' ? 0.08 : -0.08) : -0.09),
       z - Math.sin(r) * across + Math.cos(r) * 0.1);
@@ -521,7 +521,8 @@ const liveNet = (find) => (main ? find(key(panel, 'L')) : null);
 function senses(d, t) {
   const find = nets();
   const lamps = devices.filter((o) => o.kind === 'light').map((o) => [find(key(o, 'L')), find(key(o, 'N'))]);
-  return sense(find(key(d, t)), liveNet(find), find(key(panel, 'N')), lamps);
+  const N = find(key(panel, 'N')), E = find(key(panel, 'E')), at0 = (net) => (net === E ? N : net);
+  return sense(at0(find(key(d, t))), liveNet(find), N, lamps.map((pair) => pair.map(at0)));
 }
 const isLive = (d, t) => senses(d, t) === 'L';
 // would taking these wires out leave one of their ends live? (a broken neutral under load does)
@@ -606,12 +607,25 @@ function update() {
     navigator.vibrate?.(200);
     find = nets();
   }
+  // earth faults and borrowed neutrals
+  while (main) {
+    const ends = { L: key(panel, 'L'), N: key(panel, 'N'), E: key(panel, 'E') };
+    const lamps = devices.filter((d) => d.kind === 'light').map((d) => [key(d, 'L'), key(d, 'N')]);
+    const culprit = mods.find((m) => m.type === 'id' && m.on && leaks(find, nets(m), ends, lamps));
+    if (culprit) culprit.on = false;
+    else if (find(ends.L) === find(ends.E)) main = false;
+    else break;
+    sfx.short();
+    say(`TRIP! Current is leaking to earth or returning the wrong way. ${culprit ? modName(culprit) : 'The main'} switched off.`);
+    find = nets();
+  }
   const live = liveNet(find), N = find(key(panel, 'N'));
   let used = 0;
   for (const d of devices) {
     if (d.kind !== 'socket' && d.kind !== 'light') continue;
     const a = find(key(d, 'L')), b = find(key(d, 'N'));
-    d.works = (a === live && b === N) || (a === N && b === live);
+    const E = find(key(panel, 'E')), back = (net) => net === N || (d.kind === 'light' && net === E);
+    d.works = (a === live && back(b)) || (b === live && back(a));
     d.led?.material.color.set(d.works ? 0x22ff55 : 0x444444);
     if (d.bulb) {
       d.halo.visible = d.works;
@@ -648,7 +662,7 @@ const ICONS = {
   box: 'M4 4h16v16H4zM8 8h.01M16 8h.01M8 16h.01M16 16h.01M12 12h.01',
   remove: 'M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14',
 };
-const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515 };
+const COLORS = { Red: 0xd32f2f, Blue: 0x1e66d0, Black: 0x151515, 'Green/yellow': 0x8bc34a };
 let openedAt = -1000, doomed = null, tool = 'use', start = null, color = 'Red';
 function button(parent, text, onClick, on) {
   const b = document.createElement('button');
@@ -778,8 +792,14 @@ function wireSheet(d, mod) {
       if (!start) { start = { d, t }; return say('Now tap the device for the other end.'); }
       if (start.d === d && start.t === t) return;
       if (isLive(start.d, start.t)) return shock();
+      const ends = [start, { d, t }];
+      const full = ends.some((e) => e.d.kind !== 'box' && !(e.d === panel && e.t === 'E')
+        && wires.filter((w) => [w.a, w.b].some((x) => x.d === e.d && x.t === e.t)).length >= 2);
+      if (full) { start = null; return say('Only 2 wires fit in a terminal. Use a boîte to join more.'); }
+      const green = color === 'Green/yellow';
+      const wrong = ends.some((e) => e.t === 'E') ? !green : green && ends.some((e) => e.d.kind !== 'box');
       addWire(start, { d, t }, COLORS[color]); sfx.connect();
-      start = null; say('Wire connected.'); update();
+      start = null; say(wrong ? 'Connected, but green/yellow is for earth, and only for earth.' : 'Wire connected.'); update();
     });
     if (mine.length && !start) {
       let sure = false;
@@ -898,7 +918,8 @@ function tap(x, y) {
   }
   if (d === panel) return panelSheet();
   if (d.kind === 'switch' || d.kind === 'vv') { d.on = !d.on; sfx.switch(); return update(); }
-  say(`${KINDS[d.kind].name}: ${d.works ? 'working' : 'no electricity'}.`);
+  const find = nets(), earth = d.kind !== 'socket' ? '' : find(key(d, 'E')) === find(key(panel, 'E')) ? ', earthed' : ', NOT earthed';
+  say(`${KINDS[d.kind].name}: ${d.works ? 'working' : 'no electricity'}${earth}.`);
 }
 
 // ---------- movement ----------
