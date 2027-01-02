@@ -1,6 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 import { merge } from './src/merge.js';
 import { X, Z, HEIGHT, DOOR_HEIGHT, WALL, BODY, SOLID, LINTELS, DOORS, LEAVES, BLOCKS, moveSave, CEILING_SPOTS } from './src/layout.js';
+import { sense } from './src/sense.js';
 import { startMission, checkMission } from './src/mission.js';
 
 const $ = (id) => document.getElementById(id);
@@ -517,12 +518,19 @@ function nets(skip, closed) { // skip: a disjoncteur treated as off. closed: eve
 }
 // the net that carries the phase, if the main is on
 const liveNet = (find) => (main ? find(key(panel, 'L')) : null);
-function isLive(d, t) {
-  const find = nets(), live = liveNet(find), k = find(key(d, t));
-  if (k === live) return true;
-  if (k === find(key(panel, 'N'))) return false;
-  // the phase comes back through a lamp whose other side is live
-  return devices.some((o) => o.kind === 'light' && [['L', 'N'], ['N', 'L']].some(([x, y]) => find(key(o, x)) === k && find(key(o, y)) === live));
+function senses(d, t) {
+  const find = nets();
+  const lamps = devices.filter((o) => o.kind === 'light').map((o) => [find(key(o, 'L')), find(key(o, 'N'))]);
+  return sense(find(key(d, t)), liveNet(find), find(key(panel, 'N')), lamps);
+}
+const isLive = (d, t) => senses(d, t) === 'L';
+// would taking these wires out leave one of their ends live? (a broken neutral under load does)
+function leavesLive(gone) {
+  const all = wires;
+  wires = all.filter((w) => !gone.includes(w));
+  const hot = gone.some((w) => isLive(w.a.d, w.a.t) || isLive(w.b.d, w.b.t));
+  wires = all;
+  return hot;
 }
 // what is wired after a disjoncteur, counting every switch as if it were closed
 function feeds(m) {
@@ -587,7 +595,7 @@ document.addEventListener('visibilitychange', save);
 function update() {
   let find = nets();
   const shorted = () => { const f = nets(); return f(key(panel, 'L')) === f(key(panel, 'N')); };
-  if (main && shorted()) {
+  while (main && shorted()) {
     // the disjoncteur that cuts the fault off trips; if none does, the main does
     const culprit = mods.find((m) => { const f = nets(m); return m.type === 'dj' && m.on && f(key(panel, 'L')) !== f(key(panel, 'N')); });
     if (culprit) culprit.on = false; else main = false;
@@ -778,7 +786,7 @@ function wireSheet(d, mod) {
       const off = button(r, 'Disconnect', () => {
         if (!sure) { sure = true; off.textContent = 'Tap again'; return; }
         close();
-        if (isLive(d, t)) return shock();
+        if (isLive(d, t) || leavesLive(mine)) return shock();
         for (const w of mine) scene.remove(w.group);
         wires = wires.filter((w) => !mine.includes(w)); update();
       });
@@ -804,8 +812,8 @@ function testSheet(d, mod, picked = [], lit = null) {
     button(points, text, () => {
       if (!two) return testSheet(d, mod, [t], isLive(d, t));
       if (picked.length !== 1 || picked[0] === t) return testSheet(d, mod, [t]);
-      const find = nets(), ends = [find(key(d, picked[0])), find(key(d, t))];
-      testSheet(d, mod, [picked[0], t], ends.includes(find(key(panel, 'N'))) && ends.includes(liveNet(find)));
+      const ends = [senses(d, picked[0]), senses(d, t)];
+      testSheet(d, mod, [picked[0], t], ends.includes('L') && ends.includes('N'));
     }, picked.includes(t));
   });
   button(row(), 'Close', close);
@@ -873,6 +881,7 @@ function tap(x, y) {
       if (modTerms(mod).some((t) => isLive(panel, t))) return shock();
       if (doomed !== mod) { doomed = mod; return say(`Tap again to remove ${modName(mod)}.`); }
       const mine = new Set(modTerms(mod));
+      if (leavesLive(wires.filter((w) => [w.a, w.b].some((e) => e.d === panel && mine.has(e.t))))) return shock();
       wires = wires.filter((w) => { const gone = [w.a, w.b].some((e) => e.d === panel && mine.has(e.t)); if (gone) scene.remove(w.group); return !gone; });
       mods = mods.filter((m) => m !== mod);
       buildPanel();
@@ -880,6 +889,7 @@ function tap(x, y) {
     }
     if (d === panel) return say('The tableau stays.');
     if (KINDS[d.kind].terms.some((t) => isLive(d, t))) return shock();
+    if (leavesLive(wires.filter((w) => w.a.d === d || w.b.d === d))) return shock();
     if (doomed !== d) { doomed = d; return say(`Tap again to remove this ${KINDS[d.kind].name}.`); }
     wires = wires.filter((w) => { const gone = w.a.d === d || w.b.d === d; if (gone) scene.remove(w.group); return !gone; });
     devices = devices.filter((o) => o !== d);

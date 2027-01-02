@@ -75,7 +75,7 @@ const GUIDE = [
   ['Switch', 'It cuts the live only. Neutral goes straight to the lamp.'],
   ['Disjoncteur', 'Protects one circuit: it trips if live touches neutral.'],
   ['Différentiel', 'In a real house it protects people from leaks to earth. Here it only switches for now.'],
-  ['Safety', 'Switch off before touching wires. Check with the screwdriver.'],
+  ['Safety', 'Switch off before touching wires. Then prove it is dead with the 2-probe tester, not just the screwdriver.'],
 ];
 function guide() {
   api.open('How it works');

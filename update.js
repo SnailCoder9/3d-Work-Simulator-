@@ -1,7 +1,7 @@
 // An installed app is often resumed rather than reopened: look for a new version each time, and reload if there is one.
 navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' });
 
-const FILES = [location.pathname, 'update.js', 'electricity.js', 'src/layout.js', 'src/circuit.js', 'src/solver.js', 'src/intro.js', 'src/mission.js'];
+const FILES = [location.pathname, 'update.js', 'electricity.js', 'src/layout.js', 'src/circuit.js', 'src/solver.js', 'src/sense.js', 'src/intro.js', 'src/mission.js'];
 const version = async () => (await Promise.all(FILES.map(async (file) => {
   const response = await fetch(file, { method: 'HEAD', cache: 'no-store' });
   if (!response.ok) throw new Error(file);
